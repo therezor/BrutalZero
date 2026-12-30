@@ -23,7 +23,8 @@ export SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null
 train() {  # train <recording>: a fight on the level it is named after
     local home; home=$(mktemp -d); cp "$INI" "$home/c.ini"    # the settings that ship, OPL music included
     # A timed demo always ends in "fatal error" with the result as its text, so the exit code says nothing.
-    HOME=$home timeout 300 ./lzdoom -iwad "$DATA/freedoom2.wad" -config "$home/c.ini" -width 320 -height 170 -noautoload -nostartup \
+    head -c 108800 /dev/zero > "$home/panel"                  # a file stands in for the 320x170 panel
+    HOME=$home LV_LINUX_FBDEV_DEVICE=$home/panel timeout 300 ./lzdoom -iwad "$DATA/freedoom2.wad" -config "$home/c.ini" -width 320 -height 170 -noautoload -nostartup \
         +vid_forcesurface 1 +vid_renderer 0 +fullscreen 0 +vid_maxfps 0 +cl_capfps 1 +cl_maxdecals 64 \
         +r_multithreaded 1 +r_scene_multithreaded 4 -timedemo "$1" -file "$DATA/maps.wad" "$DATA/art.wad" "$DATA/bdlite.pk3" "$DATA/brutalzero.pk3" > "$home/log" 2>&1 || true
     grep -a "timed [0-9]* gametics" "$home/log" || { echo "training on $1 failed:"; tail -5 "$home/log"; return 1; }

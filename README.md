@@ -31,11 +31,13 @@ The Fn arrows move and strafe. Easy and Normal cut the damage you take to 40 % a
 
 ## Weapons
 
-Four were added to BDLite's own. Each lies beside a weapon of the map and shares its key and ammunition: press the
+You start with a pistol. The rifle comes from the soldiers who carry it: about one in three drops it. Four more
+were added to BDLite's own. Each lies beside a weapon of the map and shares its key and ammunition: press the
 number again to switch between the two.
 
 | Key | Weapon | What it is for |
 |---|---|---|
+| **2** | Pistol | What you start with. Exact, fifteen shots, rifle bullets |
 | **2** | MP40 | Next to every shotgun. Faster than the rifle, less exact |
 | **5** | Grenade launcher | Next to the rocket launcher. Lobs over cover, bursts on contact |
 | **6** | Railgun | Next to the plasma gun. Goes through everyone in line, ten cells a shot |
@@ -44,7 +46,7 @@ number again to switch between the two.
 ## Install
 
 ```sh
-sudo apt install ./brutalzero_0.2.0_arm64.deb
+sudo apt install ./brutalzero_0.2.2_arm64.deb
 ```
 
 Saves and settings are in `~/.local/share/brutalzero`. Two files there change the game:
@@ -54,12 +56,16 @@ Saves and settings are in `~/.local/share/brutalzero`. Two files there change th
 
 ## Loading
 
-| On the device | 0.1.0 | 0.2.0 |
+| On the device | 0.1.0 | 0.2.2 |
 |---|---|---|
-| Start to menu | 6.6 s, black screen | 4.8 s, keys and a moving bar |
+| Start to menu | 6.6 s, black screen | 4 to 5 s, keys and a moving bar |
 | Loading a level | 6 to 24 s | 1.1 to 1.8 s |
 
-A picture with the keys and a moving bar fills the wait, and the level's name shows while it loads.
+A picture with the keys and a moving bar fills the wait, and each level loads behind its name and a bar.
+
+The engine draws all of this, and the game, straight to the framebuffer (`bz_loading.cpp` in the patch), as APPLaunch
+expects of an app. SDL only reads the keys: its KMSDRM driver took up to 6 s to start with a cold card, and the
+panel stood still meanwhile. Without such a panel the game draws through SDL.
 
 - **Pictures that need no decoding** (`tools/raw_art.py`): 7000 PNGs and Doom patches become palette pixels packed
   with LZ4. The console command `bz_picsums` prints a checksum of every picture, to compare them with the originals.
@@ -106,7 +112,8 @@ Each line is the tic, logic ms, drawing ms and the effects scale (1 is everythin
 ## Build
 
 `./build.sh` needs Docker and writes `build/brutalzero_<version>_arm64.deb`. `./build.sh package` reuses the engine.
-`./test.sh` installs the package in a clean Debian box and starts every level.
+`./test.sh` installs the package in a clean Debian box, starts every level, and reads back what the panel shows from
+start-up through the menu into a new game.
 
 The repository holds no game data. The build downloads BDLite, the level pack and Freedoom, checks them against known
 checksums and makes the package from them.

@@ -9,7 +9,7 @@ one freedoom.zip '*/COPYING.txt'   "$OUT/freedoom-COPYING.txt"
 one hoe.zip      '*hellonearthstarterpack.wad' "$W/hoe.wad"
 one hoe.zip      '*brutalv20b.pk3' "$W/brutal.pk3"
 python3 "$T/cut_levels.py" "$W/hoe.wad" "$OUT/maps.wad" "$W/art.wad"
-python3 "$T/make_screens.py" "$W/art.wad" "$W/freedoom2.wad" "$OUT"
+python3 "$T/make_screens.py" "$W/art.wad" "$W/freedoom2.wad" "$DL/bdlite.pk3" "$OUT"
 python3 "$T/pack_mod.py" "$MOD" "$W/brutal.pk3" "$OUT" "$W/mod.pk3"
 python3 "$T/slim_bdlite.py" "$DL/bdlite.pk3" "$W/slim.pk3"
 python3 "$T/raw_art.py" "$W/slim.pk3"      "$W/freedoom2.wad" "$OUT/bdlite.pk3" & a=$!

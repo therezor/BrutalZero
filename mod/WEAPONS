@@ -1,6 +1,97 @@
-// Four more weapons. The art and sounds of three come from the Brutal Doom 20b that the level pack brings, and the
+// Five more weapons. The art and sounds of four come from the Brutal Doom 20b that the level pack brings, and the
 // flak cannon is in BDLite but nowhere to be found in its game. Each shares its key and ammunition with the weapon
 // it lies next to on the map, so there is nothing new to learn: press the number again to switch.
+
+// ---- Pistol: key 2, rifle bullets. What a new game starts with, in place of the rifle ----
+actor BZ_PistolLoaded : Ammo
+{
+	Inventory.Amount 0
+	Inventory.MaxAmount 15
+	Ammo.BackpackAmount 0
+	Ammo.BackpackMaxAmount 15
+	Inventory.Icon "CLIPA0"
+}
+actor BZ_Pistol : BdLiteWeapon
+{
+	Weapon.SlotNumber 2
+	Weapon.SlotPriority 0.5
+	Weapon.SelectionOrder 5000
+	Weapon.AmmoType1 "BZ_PistolLoaded"
+	Weapon.AmmoType2 "RifleAmmo"
+	Inventory.PickupSound "weapons/rifle/clip"
+	Inventory.PickupMessage "You got the pistol! (2)"
+	Obituary "%o was shot down by %k's pistol."
+	States
+	{
+	Spawn:
+		TNT1 A -1
+		Stop
+	Ready:
+		TNT1 A 0 A_PlaySound("weapons/rifle/clip")
+		PISS AB 1
+	ReadyLoop:
+		PISG A 1 A_WeaponReady(WRF_ALLOWRELOAD | WRF_ALLOWZOOM)
+		Loop
+	Deselect:
+		PISS BA 1
+		TNT1 AAAAAAAAAAAAAAAAAA 0 A_Lower
+		TNT1 A 1
+		Wait
+	Fire:
+		TNT1 A 0 A_JumpIfInventory("BZ_PistolLoaded", 1, 1)
+		Goto Reload
+		TNT1 A 0 A_PlaySound("bz/pistol/fire", CHAN_WEAPON)
+		TNT1 A 0 A_AlertMonsters
+		TNT1 A 0 A_SpawnItemEx("PlayerMuzzle1", 30, 5, 30)
+		PISF A 1 Bright A_FireBullets(1, 1, 1, 14, "HitPuff")
+		TNT1 A 0 A_FireCustomMissile("Tracer", 0, 0, 0, -12, 0, random(-1, 1))
+		TNT1 A 0 A_TakeInventory("BZ_PistolLoaded", 1)
+		TNT1 A 0 A_SetPitch(pitch - 1)
+		PISF B 1 A_SpawnItemEx("BulletCasing", 17, 3, 35, 0, random(3, 6), random(3, 7))
+		PISF C 1 A_SetPitch(pitch + 0.5)
+		PISG A 3 A_SetPitch(pitch + 0.5)
+		TNT1 A 0 A_ReFire
+		Goto ReadyLoop
+	Reload:
+		TNT1 A 0 A_JumpIfInventory("BZ_PistolLoaded", 0, "ReadyLoop")
+		TNT1 A 0 A_JumpIfInventory("RifleAmmo", 1, "ReloadAnimate")
+		PISG A 8 A_PlaySound("weapons/empty")
+		Goto ReadyLoop
+	ReloadAnimate:
+		TNT1 A 0 A_PlaySound("weapons/rifle/reload")
+		PISR A 3
+		TNT1 A 0 A_SpawnItemEx("EmptyClip", 17, 2, 35, 0, random(3, 6), 4)
+		PISR BCDEFG 3
+	ReloadAmmo:
+		TNT1 AAAA 0
+		TNT1 A 0 A_JumpIfInventory("BZ_PistolLoaded", 0, "ReadyLoop")
+		TNT1 A 0 A_JumpIfInventory("RifleAmmo", 1, 1)
+		Goto ReadyLoop
+		TNT1 A 0 A_GiveInventory("BZ_PistolLoaded", 1)
+		TNT1 A 0 A_TakeInventory("RifleAmmo", 1)
+		Goto ReloadAmmo
+	}
+}
+// BDLite's marine with a pistol. The rest is what BDLite hands out.
+actor BZ_Marine : Doomer
+{
+	Player.StartItem "BZ_Pistol"
+	Player.StartItem "BdMeleeAttacks"
+	Player.StartItem "BdGrenades"
+	Player.StartItem "RifleAmmo", 60
+	Player.StartItem "RifleAmmoLoaded", 31
+	Player.StartItem "BZ_PistolLoaded", 15
+	Player.StartItem "ShotgunAmmoLoaded", 8
+	Player.StartItem "PlasmaAmmoLoaded", 50
+	Player.StartItem "RocketAmmoLoaded", 6
+	Player.StartItem "GrenadeAmmo", 1
+}
+// The rifle comes from the soldiers who carry it, better than one in three
+actor BZ_ZombieMan : BdZombieMan replaces BdZombieMan
+{
+	DropItem "Clip"
+	DropItem "BdRifle" 96
+}
 
 // ---- MP40: key 2, rifle bullets. Faster and wilder than the rifle ---------
 actor BZ_MP40Loaded : Ammo

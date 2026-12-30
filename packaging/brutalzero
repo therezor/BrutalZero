@@ -6,6 +6,12 @@ LIB=/usr/lib/brutalzero
 DATA=/usr/share/brutalzero
 HOMEDIR="${XDG_DATA_HOME:-$HOME/.local/share}/brutalzero"
 
+# Something to look at from the first moment: the engine itself needs a second to start.
+FB="${LV_LINUX_FBDEV_DEVICE:-/dev/fb_lcd}"
+if [ -c "$FB" ] && [ "$(cat "/sys/class/graphics/$(basename "$(readlink -f "$FB")")/virtual_size" 2>/dev/null)" = 320,170 ]; then
+    cat "$DATA/loading.565" > "$FB" 2>/dev/null || true
+fi
+
 mkdir -p "$HOMEDIR/saves"
 [ -f "$HOMEDIR/brutalzero.ini" ] || cp "$DATA/brutalzero.ini" "$HOMEDIR/brutalzero.ini"
 
@@ -21,8 +27,7 @@ MOD="$DATA/bdlite.pk3"
 [ $# -gt 0 ] || set -- +menu_main
 
 cd "$HOMEDIR"
-export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-KMSDRM}"
-export BZLOADPIC="$DATA/loading.565"        # shown with a moving bar until the engine has the screen
+export BZLOADPIC="$DATA/loading.565"        # shown with a moving bar until the menu is up
 
 # Frame-time log, for tuning: BZLOG=/tmp/frames.txt brutalzero
 exec "$LIB/lzdoom" -iwad "$IWAD" -config "$HOMEDIR/brutalzero.ini" -savedir "$HOMEDIR/saves" \

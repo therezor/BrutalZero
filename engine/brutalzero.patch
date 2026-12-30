@@ -77,19 +77,51 @@ index a04494b..92119e9 100644
  	Prev = Pos();
 diff --git a/src/bz_loading.h b/src/bz_loading.h
 new file mode 100644
-index 0000000..f0c4fe4
+index 0000000..d9ac1e7
 --- /dev/null
 +++ b/src/bz_loading.h
-@@ -0,0 +1,7 @@
+@@ -0,0 +1,15 @@
 +#pragma once
-+// BrutalZero: the picture and bar shown while the game loads (posix/sdl/bz_loading.cpp)
-+void BZ_LoadingStart ();
++#include <stdint.h>
++// BrutalZero: the CardputerZero's panel, drawn the way its launcher expects (posix/sdl/bz_loading.cpp)
++void BZ_LoadingStart ();				// opens the panel and shows the start-up picture with a bar
 +void BZ_LoadingStep (int step);
-+void BZ_LoadingStop ();
++void BZ_LevelStart ();					// puts a bar on the frame just shown, a level's loading screen
++void BZ_LevelStep (float seconds, float part);	// a phase that usually takes this long and ends at this part of the bar
++void BZ_PanelClose ();
++
++bool BZ_PanelSize (int &width, int &height);	// false: no panel, draw through SDL
++uint16_t *BZ_PanelFrame ();						// where to draw the next frame, RGB565; waits while one is still queued
++void BZ_PanelShow ();							// queues it; the first one ends a loading bar
++
 +void BZ_SaveIndex ();	// textures/bzrawtexture.cpp
 +void BZ_ReadAhead ();
+diff --git a/src/c_console.cpp b/src/c_console.cpp
+index 3e7d54d..03e5ce8 100644
+--- a/src/c_console.cpp
++++ b/src/c_console.cpp
+@@ -41,6 +41,7 @@
+ 
+ #include "version.h"
+ #include "g_game.h"
++#include "bz_loading.h"
+ #include "c_bind.h"
+ #include "c_console.h"
+ #include "c_cvars.h"
+@@ -574,9 +575,10 @@ static void maybedrawnow (bool tick, bool force)
+ 		return;
+ 	}
+ 
++	int panelw, panelh;
+ 	if (vidactive &&
+ 		(((tick || gameaction != ga_nothing) && ConsoleState == c_down)
+-		|| gamestate == GS_STARTUP))
++		|| (gamestate == GS_STARTUP && !BZ_PanelSize (panelw, panelh))))	// BrutalZero: there the loading picture stays up
+ 	{
+ 		static size_t lastprinttime = 0;
+ 		size_t nowtime = I_GetTime();
 diff --git a/src/d_main.cpp b/src/d_main.cpp
-index 90a8402..0d3298a 100644
+index 90a8402..6af4481 100644
 --- a/src/d_main.cpp
 +++ b/src/d_main.cpp
 @@ -1,3 +1,4 @@
@@ -230,12 +262,11 @@ index 90a8402..0d3298a 100644
  		ParseGLDefs();
  
  		if (!batchrun) Printf ("R_Init: Init %s refresh subsystem.\n", gameinfo.ConfigName.GetChars());
-@@ -2870,7 +2948,10 @@ static int D_DoomMain_Internal (void)
+@@ -2870,7 +2948,9 @@ static int D_DoomMain_Internal (void)
  				return 1337; // special exit
  			}
  
 +			BZ_LoadingStep (5);
-+			BZ_LoadingStop ();
  			V_Init2();
 +			BZ_LoadingStep (6);
  			gl_PatchMenu();
@@ -325,10 +356,18 @@ index 73256be..4c490de 100644
  		if (mapname.Len() != 0)
  		{
 diff --git a/src/g_level.cpp b/src/g_level.cpp
-index 8c650dd..6a26e04 100644
+index 8c650dd..c43f42f 100644
 --- a/src/g_level.cpp
 +++ b/src/g_level.cpp
-@@ -977,6 +977,20 @@ void DAutosaver::Tick ()
+@@ -48,6 +48,7 @@
+ #include "c_dispatch.h"
+ #include "i_system.h"
+ #include "p_setup.h"
++#include "bz_loading.h"
+ #include "p_local.h"
+ #include "r_sky.h"
+ #include "c_console.h"
+@@ -977,6 +978,22 @@ void DAutosaver::Tick ()
  
  extern gamestate_t 	wipegamestate; 
   
@@ -337,19 +376,21 @@ index 8c650dd..6a26e04 100644
 +static void BZ_LevelLoading ()
 +{
 +	if (screen == nullptr || SmallFont == nullptr || demoplayback || gamestate == GS_TITLELEVEL) return;
-+	if (!screen->Lock (false)) return;
++	screen->Lock (false);		// its answer only says whether the surface was lost
 +	const int w = screen->GetWidth(), h = screen->GetHeight();
 +	screen->Clear (0, 0, w, h, GPalette.BlackIndex, 0);
 +	const char *name = level.LevelName.GetChars(), *text = "Loading...";
 +	screen->DrawText (BigFont, CR_UNTRANSLATED, (w - BigFont->StringWidth (name)) / 2, h / 2 - BigFont->GetHeight(), name, TAG_DONE);
-+	screen->DrawText (SmallFont, CR_GRAY, (w - SmallFont->StringWidth (text)) / 2, h / 2 + 10, text, TAG_DONE);
++	screen->DrawText (SmallFont, CR_GRAY, (w - SmallFont->StringWidth (text)) / 2, h - 30, text, TAG_DONE);
 +	screen->Update ();
++	BZ_LevelStart ();
++	BZ_LevelStep (0.25f, 0.1f);
 +}
 +
  void G_DoLoadLevel (int position, bool autosave, bool newGame)
  { 
  	static int lastposition = 0;
-@@ -1068,7 +1082,10 @@ void G_DoLoadLevel (int position, bool autosave, bool newGame)
+@@ -1068,7 +1085,10 @@ void G_DoLoadLevel (int position, bool autosave, bool newGame)
  		E_NewGame(EventHandlerType::Global);
  	}
  
@@ -644,10 +685,18 @@ index 892b3a7..d89954c 100644
  	// Add the sector of the (x,y) point to sector_list.
  
 diff --git a/src/p_setup.cpp b/src/p_setup.cpp
-index df03e61..f7821c0 100644
+index df03e61..9b6ebd3 100644
 --- a/src/p_setup.cpp
 +++ b/src/p_setup.cpp
-@@ -134,6 +134,20 @@ extern AActor *P_SpawnMapThing (FMapThing *mthing, int position);
+@@ -100,6 +100,7 @@
+ #include "r_sky.h"
+ #include "cmdlib.h"
+ #include "g_level.h"
++#include "bz_loading.h"
+ #include "md5.h"
+ #include "compatibility.h"
+ #include "po_man.h"
+@@ -134,6 +135,20 @@ extern AActor *P_SpawnMapThing (FMapThing *mthing, int position);
  
  extern void P_TranslateTeleportThings (void);
  
@@ -668,7 +717,7 @@ index df03e61..f7821c0 100644
  void P_ParseTextMap(MapData *map, FMissingTextureTracker &);
  
  extern int numinterpolations;
-@@ -3244,6 +3258,7 @@ void P_FreeLevelData ()
+@@ -3244,6 +3259,7 @@ void P_FreeLevelData ()
  
  void P_SetupLevel(const char *lumpname, int position, bool newGame)
  {
@@ -676,7 +725,7 @@ index df03e61..f7821c0 100644
  	cycle_t times[20];
  #if 0
  	FMapThing *buildthings;
-@@ -3472,6 +3487,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+@@ -3472,6 +3488,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
  	}
  	bool reloop = false;
  
@@ -684,7 +733,7 @@ index df03e61..f7821c0 100644
  	if (!ForceNodeBuild)
  	{
  		// Check for compressed nodes first, then uncompressed nodes
-@@ -3567,6 +3583,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+@@ -3567,6 +3584,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
  	uint64_t startTime = 0, endTime = 0;
  
  	bool BuildGLNodes;
@@ -692,7 +741,7 @@ index df03e61..f7821c0 100644
  	if (ForceNodeBuild)
  	{
  		BuildGLNodes = RequireGLNodes || multiplayer || demoplayback || demorecording || genglnodes;
-@@ -3638,10 +3655,12 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+@@ -3638,10 +3656,12 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
  	level.headgamenode = level.gamenodes.Size() > 0 ? &level.gamenodes[level.gamenodes.Size() - 1] : level.nodes.Size() ? &level.nodes[level.nodes.Size() - 1] : nullptr;
  
  	times[10].Clock();
@@ -705,7 +754,7 @@ index df03e61..f7821c0 100644
  	P_LoadReject(map, buildmap);
  	times[11].Unclock();
  
-@@ -3650,6 +3669,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+@@ -3650,6 +3670,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
  	times[12].Unclock();
  
  	times[13].Clock();
@@ -713,7 +762,7 @@ index df03e61..f7821c0 100644
  	P_FloodZones();
  	times[13].Unclock();
  
-@@ -3675,6 +3695,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+@@ -3675,6 +3696,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
  		P_Spawn3DFloors();
  
  		times[14].Clock();
@@ -721,7 +770,7 @@ index df03e61..f7821c0 100644
  		P_SpawnThings(position);
  
  		for (i = 0; i < MAXPLAYERS; ++i)
-@@ -3736,6 +3757,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+@@ -3736,6 +3758,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
  
  	times[16].Clock();
  	if (reloop) P_LoopSidedefs(false);
@@ -729,13 +778,15 @@ index df03e61..f7821c0 100644
  	PO_Init();				// Initialize the polyobjs
  	if (!level.IsReentering())
  		P_FinalizePortals();	// finalize line portals after polyobjects have been initialized. This info is needed for properly flagging them.
-@@ -3822,8 +3844,11 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+@@ -3822,8 +3845,13 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
  	// preload graphics and sounds
  	if (precache)
  	{
 +	BZ_Mark ("specials");
++	BZ_LevelStep (0.9f, 0.5f);
  		P_PrecacheLevel();
 +	BZ_Mark ("textures");
++	BZ_LevelStep (0.9f, 1.f);
  		S_PrecacheLevel();
 +	BZ_Mark ("sounds");
  	}
@@ -803,18 +854,20 @@ index c115326..9d0c66c 100644
  }
 diff --git a/src/posix/sdl/bz_loading.cpp b/src/posix/sdl/bz_loading.cpp
 new file mode 100644
-index 0000000..95dd7c2
+index 0000000..16179a5
 --- /dev/null
 +++ b/src/posix/sdl/bz_loading.cpp
-@@ -0,0 +1,120 @@
-+// BrutalZero: a loading picture with a moving bar.
+@@ -0,0 +1,178 @@
++// BrutalZero: everything the game shows on the CardputerZero's panel.
 +//
-+// LZDoom opens its window only after everything is loaded, some 4 s on a CardputerZero, and until then
-+// the panel would stay still. This draws straight to the framebuffer, as APPLaunch apps do, and stops
-+// before SDL takes the panel over. BZLOADPIC names the picture: raw RGB565, the size of the panel.
++// Apps there draw through the framebuffer. The panel shows it only while no program has the display
++// device open, which is what SDL's KMSDRM driver does: it froze the loading picture for the seconds
++// SDL needs to start, and left it as the launcher's idea of what the game looks like. So the game
++// opens the framebuffer first and keeps to it. One thread writes: the start-up picture with a moving
++// bar, a level's loading screen with its bar, then the game's frames.
++// BZLOADPIC names the start-up picture: raw RGB565, the size of the panel.
 +
 +#include <algorithm>
-+#include <atomic>
 +#include <chrono>
 +#include <condition_variable>
 +#include <mutex>
@@ -822,29 +875,33 @@ index 0000000..95dd7c2
 +#include <vector>
 +#include <fcntl.h>
 +#include <linux/fb.h>
-+#include <stdint.h>
 +#include <stdio.h>
 +#include <stdlib.h>
 +#include <string.h>
 +#include <sys/ioctl.h>
++#include <sys/stat.h>
 +#include <unistd.h>
 +
 +#include "bz_loading.h"
 +
 +namespace
 +{
++// Gh0st OS's panel driver: returns once all that was written is on the glass. Others answer ENOTTY.
++const unsigned long PanelPresent = _IO('F', 0xC0);
++
 +// Seconds from the start at which each step begins, timed on the board. The last one is the end.
-+const float StepAt[] = { 0.f, 0.28f, 0.75f, 1.8f, 4.1f, 4.3f, 4.6f };
++const float StepAt[] = { 0.f, 0.6f, 1.75f, 3.3f, 6.1f, 6.4f, 6.8f };
 +const int Steps = sizeof(StepAt) / sizeof(StepAt[0]) - 1;
 +
 +typedef std::chrono::steady_clock Clock;
 +int fb = -1;
 +int width, height, stride;
-+std::vector<uint16_t> picture;
-+std::atomic<int> step(0);
++// The game draws in "back"; "queued" waits for the thread, which shows "front".
++std::vector<uint16_t> back, queued, front;
++bool fresh, stop;
++struct { bool on; float from, to, seconds; Clock::time_point begun; } bar;
 +std::mutex lock;
-+std::condition_variable wake;
-+bool stop;
++std::condition_variable wake, taken;
 +std::thread painter;
 +Clock::time_point begun;
 +
@@ -852,41 +909,55 @@ index 0000000..95dd7c2
 +
 +void PutRows (const uint16_t *rows, int y, int count)
 +{
-+	for (int i = 0; i < count; i++)
++	if (stride == width * 2) { if (pwrite (fb, rows, size_t(count) * stride, off_t(y) * stride) < 0) return; }
++	else for (int i = 0; i < count; i++)
 +		if (pwrite (fb, rows + i * width, width * 2, off_t(y + i) * stride) < 0) return;
 +}
 +
-+// The bar is at the bottom: a dark trough the picture leaves room for, filled from the left.
-+void PutBar (float part)
++// The bar is at the bottom: a dark trough the pictures leave room for, filled from the left.
++void DrawBar (float part)
 +{
-+	const int left = width / 8, right = width - left, top = height - 12, tall = 5;
-+	std::vector<uint16_t> rows (picture.begin() + top * width, picture.begin() + (top + tall) * width);
-+	const int end = left + int((right - left) * part);
++	const int left = width / 8, right = width - left, top = height - 12, tall = 6;
++	const int end = left + int((right - left) * std::min(part, 1.f));
 +	for (int y = 0; y < tall; y++)
 +		for (int x = left; x < right; x++)
-+			rows[y * width + x] = x < end ? (y == 0 ? 0xFB6D : 0xD0E3) : 0x2124;
-+	PutRows (rows.data(), top, tall);
++			front[(top + y) * width + x] = x < end ? (y == 0 ? 0xFB6D : 0xD0E3) : 0x2124;
 +}
 +
 +void Paint ()
 +{
-+	Clock::time_point last = Clock::now(), stepbegun = last;
-+	int seen = 0;
++	float shown = 0;
 +	std::unique_lock<std::mutex> l(lock);
 +	while (!stop)
 +	{
-+		const int now = step;
-+		if (now != seen) { seen = now; stepbegun = Clock::now(); }
-+		// Move at the usual speed, but never past a step that has not been reached.
-+		const float room = StepAt[seen + 1] - StepAt[seen];
-+		const float t = StepAt[seen] + (float)std::min<double>(Since(stepbegun), room * 0.95);
-+		l.unlock();
-+		if (Since(last) > 1.) PutRows (picture.data(), 0, height);	// the launcher had paused us: draw it all again
-+		last = Clock::now();
-+		PutBar (t / StepAt[Steps]);
-+		l.lock();
-+		wake.wait_for (l, std::chrono::milliseconds(100), [seen] { return stop || step != seen; });
++		const bool whole = fresh;
++		if (fresh) { front.swap (queued); fresh = false; shown = 0; taken.notify_one (); }
++		const bool withbar = bar.on;
++		// Move at the usual speed, but never past the end of a phase that is still going on.
++		const float part = withbar ? bar.from + (bar.to - bar.from) * std::min (0.95f, float(Since (bar.begun)) / bar.seconds) : 0;
++		l.unlock ();
++		if (withbar) DrawBar (shown = std::max (shown, part));
++		if (whole || withbar)
++		{ // all of it with every move of the bar: the launcher may have drawn over it
++			PutRows (front.data(), 0, height);
++			ioctl (fb, PanelPresent);
++		}
++		l.lock ();
++		if (bar.on) wake.wait_for (l, std::chrono::milliseconds(80), [] { return stop || fresh; });
++		else wake.wait_for (l, std::chrono::milliseconds(500), [] { return stop || fresh || bar.on; });
 +	}
++}
++
++void SetBar (float from, float to, float seconds)
++{
++	{ std::lock_guard<std::mutex> l(lock); bar.on = true; bar.from = from; bar.to = to; bar.seconds = seconds; bar.begun = Clock::now(); }
++	wake.notify_one ();
++}
++
++void Queue (bool keepbar)
++{
++	{ std::lock_guard<std::mutex> l(lock); back.swap (queued); fresh = true; if (!keepbar) bar.on = false; }
++	wake.notify_one ();
 +}
 +}
 +
@@ -894,17 +965,27 @@ index 0000000..95dd7c2
 +{
 +	begun = Clock::now();
 +	const char *file = getenv ("BZLOADPIC"), *panel = getenv ("LV_LINUX_FBDEV_DEVICE");
-+	if (file == nullptr) return;
 +	fb = open (panel && *panel ? panel : "/dev/fb_lcd", O_RDWR | O_CLOEXEC);
 +	fb_var_screeninfo v; fb_fix_screeninfo f;
-+	if (fb < 0 || ioctl (fb, FBIOGET_VSCREENINFO, &v) < 0 || ioctl (fb, FBIOGET_FSCREENINFO, &f) < 0) { BZ_LoadingStop (); return; }
++	struct stat st;
++	if (fb >= 0 && fstat (fb, &st) == 0 && S_ISREG (st.st_mode) && st.st_size == 320 * 170 * 2)
++	{ // a plain file stands in for the panel, for tests
++		v.xres = 320; v.yres = 170; v.bits_per_pixel = 16; f.line_length = 640;
++	}
++	else if (fb < 0 || ioctl (fb, FBIOGET_VSCREENINFO, &v) < 0 || ioctl (fb, FBIOGET_FSCREENINFO, &f) < 0 || v.bits_per_pixel != 16 || v.xres < 160 || v.yres < 100)
++	{
++		if (fb >= 0) close (fb), fb = -1;
++		return;
++	}
 +	width = v.xres; height = v.yres; stride = f.line_length;
-+	picture.resize (size_t(width) * height);
-+	FILE *in = fopen (file, "rb");
-+	const bool ok = v.bits_per_pixel == 16 && in && fread (picture.data(), 2, picture.size(), in) == picture.size() && fgetc (in) == EOF;
-+	if (in) fclose (in);
-+	if (!ok) { BZ_LoadingStop (); return; }		// a TV has another size: no picture there
-+	PutRows (picture.data(), 0, height);
++	back.resize (size_t(width) * height); queued = front = back;
++	if (FILE *in = file ? fopen (file, "rb") : nullptr)
++	{
++		if (fread (back.data(), 2, back.size(), in) != back.size() || fgetc (in) != EOF) std::fill (back.begin(), back.end(), 0);
++		fclose (in);
++	}
++	SetBar (0, StepAt[1] / StepAt[Steps], StepAt[1]);
++	Queue (true);
 +	painter = std::thread (Paint);
 +}
 +
@@ -912,23 +993,93 @@ index 0000000..95dd7c2
 +{
 +	static const bool log = getenv ("BZLOADLOG") != nullptr;
 +	if (log) fprintf (stderr, "BZ step %d at %.2f s\n", s, Since(begun));
-+	if (s >= 0 && s < Steps) step = s;
-+	wake.notify_one ();
++	if (fb >= 0 && s > 0 && s < Steps) SetBar (StepAt[s] / StepAt[Steps], StepAt[s + 1] / StepAt[Steps], StepAt[s + 1] - StepAt[s]);
 +}
 +
-+void BZ_LoadingStop ()
++void BZ_LevelStep (float seconds, float part)
++{
++	if (fb < 0) return;
++	float from;
++	{ std::lock_guard<std::mutex> l(lock); if (!bar.on) return; from = bar.to; }
++	SetBar (from, part, seconds);
++}
++
++void BZ_LevelStart ()
++{
++	if (fb < 0) return;
++	SetBar (0, 0, 1);
++}
++
++void BZ_PanelClose ()
 +{
 +	if (painter.joinable())
 +	{
 +		{ std::lock_guard<std::mutex> l(lock); stop = true; }
 +		wake.notify_one ();
 +		painter.join ();
-+		PutBar (1.f);
 +	}
 +	if (fb >= 0) close (fb), fb = -1;
 +}
++
++bool BZ_PanelSize (int &w, int &h)
++{
++	if (fb < 0) return false;
++	w = width; h = height;
++	return true;
++}
++
++uint16_t *BZ_PanelFrame ()
++{
++	std::unique_lock<std::mutex> l(lock);
++	taken.wait_for (l, std::chrono::milliseconds(100), [] { return !fresh; });
++	return back.data();
++}
++
++void BZ_PanelShow () { Queue (false); }
+diff --git a/src/posix/sdl/hardware.cpp b/src/posix/sdl/hardware.cpp
+index e275dc8..e4f94bb 100644
+--- a/src/posix/sdl/hardware.cpp
++++ b/src/posix/sdl/hardware.cpp
+@@ -50,6 +50,7 @@
+ #include "sdlglvideo.h"
+ #include "r_renderer.h"
+ #include "swrenderer/r_swrenderer.h"
++#include "bz_loading.h"
+ 
+ EXTERN_CVAR (Bool, ticker)
+ EXTERN_CVAR (Bool, fullscreen)
+@@ -109,7 +110,18 @@ void I_InitGraphics ()
+ 	SDL_SetHint(SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES, "0");
+ #endif // __APPLE__
+ 
+-	if (SDL_InitSubSystem (SDL_INIT_VIDEO) < 0)
++	// BrutalZero: with the panel in our hands SDL only reads the keys. Its evdev driver opens no display.
++	int panelw, panelh;
++	if (BZ_PanelSize (panelw, panelh) && getenv ("SDL_VIDEODRIVER") == nullptr)
++	{
++		setenv ("SDL_VIDEODRIVER", "evdev", 0);
++		if (SDL_InitSubSystem (SDL_INIT_VIDEO) < 0)
++		{
++			unsetenv ("SDL_VIDEODRIVER");		// an SDL without it: let it choose, and draw through it
++			BZ_PanelClose ();
++		}
++	}
++	if (!SDL_WasInit (SDL_INIT_VIDEO) && SDL_InitSubSystem (SDL_INIT_VIDEO) < 0)
+ 	{
+ 		I_FatalError ("Could not initialize SDL video:\n%s\n", SDL_GetError());
+ 		return;
+@@ -166,7 +178,8 @@ DFrameBuffer *I_SetMode (int &width, int &height, DFrameBuffer *old)
+ 		fs = fullscreen;
+ 		break;
+ 	}
+-	DFrameBuffer *res = Video->CreateFrameBuffer (width, height, swtruecolor, fs, old);
++	int panelw, panelh;	// BrutalZero: the panel takes paletted frames
++	DFrameBuffer *res = Video->CreateFrameBuffer (width, height, swtruecolor && !BZ_PanelSize (panelw, panelh), fs, old);
+ 
+ 	/* Right now, CreateFrameBuffer cannot return NULL
+ 	if (res == NULL)
 diff --git a/src/posix/sdl/i_main.cpp b/src/posix/sdl/i_main.cpp
-index 4ae6166..982d619 100644
+index 4ae6166..08cc1b3 100644
 --- a/src/posix/sdl/i_main.cpp
 +++ b/src/posix/sdl/i_main.cpp
 @@ -44,6 +44,7 @@
@@ -947,15 +1098,90 @@ index 4ae6166..982d619 100644
  	I_StartupJoysticks();
  
  	const int result = D_DoomMain();
-+	BZ_LoadingStop();
++	BZ_PanelClose();
  
  	SDL_Quit();
  
 diff --git a/src/posix/sdl/sdlvideo.cpp b/src/posix/sdl/sdlvideo.cpp
-index 8cae687..9d27f1a 100644
+index 8cae687..4f86bef 100644
 --- a/src/posix/sdl/sdlvideo.cpp
 +++ b/src/posix/sdl/sdlvideo.cpp
-@@ -436,9 +436,17 @@ void SDLFB::ResetSDLRenderer ()
+@@ -33,6 +33,7 @@
+ 
+ // HEADER FILES ------------------------------------------------------------
+ 
++#include "m_fixed.h"
+ #include "doomtype.h"
+ 
+ #include "templates.h"
+@@ -45,6 +46,7 @@
+ #include "sdlvideo.h"
+ #include "swrenderer/r_swrenderer.h"
+ #include "version.h"
++#include "bz_loading.h"
+ 
+ #include <SDL.h>
+ 
+@@ -244,7 +246,17 @@ void SDLFB::Update ()
+ 
+ 	void *pixels;
+ 	int pitch;
+-	if (UsingRenderer)
++	int panelw, panelh;
++	const bool panel = BZ_PanelSize (panelw, panelh);
++	if (panel)
++	{
++		pixels = BZ_PanelFrame ();
++		pitch = panelw * 2;
++		GPfx.Convert (MemBuffer, Pitch, pixels, pitch, panelw, panelh,
++			Width == panelw ? FRACUNIT : FixedDiv (Width, panelw), Height == panelh ? FRACUNIT : FixedDiv (Height, panelh), 0, 0);
++		BZ_PanelShow ();
++	}
++	else if (UsingRenderer)
+ 	{
+ 		if (SDL_LockTexture (Texture, NULL, &pixels, &pitch))
+ 			return;
+@@ -258,7 +270,10 @@ void SDLFB::Update ()
+ 		pitch = Surface->pitch;
+ 	}
+ 
+-	if (Bgra)
++	if (panel)
++	{
++	}
++	else if (Bgra)
+ 	{
+ 		CopyWithGammaBgra(pixels, pitch, GammaTable[0], GammaTable[1], GammaTable[2], Flash, FlashAmount);
+ 	}
+@@ -283,7 +298,10 @@ void SDLFB::Update ()
+ 		}
+ 	}
+ 
+-	if (UsingRenderer)
++	if (panel)
++	{
++	}
++	else if (UsingRenderer)
+ 	{
+ 		SDL_UnlockTexture (Texture);
+ 
+@@ -431,14 +449,33 @@ void SDLFB::ResetSDLRenderer ()
+ 		SDL_DestroyRenderer (Renderer);
+ 	}
+ 
++	int panelw, panelh;
++	if (BZ_PanelSize (panelw, panelh))
++	{ // BrutalZero: frames go to the panel, the window only takes the keys
++		Renderer = NULL;
++		Texture = NULL;
++		UsingRenderer = false;
++		NotPaletted = true;
++		GPfx.SetFormat (16, 0xF800, 0x07E0, 0x001F);
++		return;
++	}
++
+ 	UsingRenderer = !vid_forcesurface;
+ 	if (UsingRenderer)
  	{
  		Renderer = SDL_CreateRenderer (Screen, -1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_TARGETTEXTURE|
  										(vid_vsync ? SDL_RENDERER_PRESENTVSYNC : 0));
@@ -975,7 +1201,7 @@ index 8cae687..9d27f1a 100644
  		SDL_SetRenderDrawColor(Renderer, 0, 0, 0, 255);
  
  		Uint32 fmt;
-@@ -474,6 +482,8 @@ void SDLFB::ResetSDLRenderer ()
+@@ -474,6 +511,8 @@ void SDLFB::ResetSDLRenderer ()
  	else
  	{
  		Surface = SDL_GetWindowSurface (Screen);

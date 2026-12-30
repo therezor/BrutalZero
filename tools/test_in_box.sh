@@ -31,6 +31,22 @@ for m in $MAPS; do
 done
 [ -f /home/t-map11/.local/share/brutalzero/brutalzero.ini ] || no "no settings written"
 su t-map11 -c "echo 'wait 40; quit' > ~/q.cfg; SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +menu_main +exec ~/q.cfg" > /tmp/menu.log 2>&1; grep -aqi "unknown command" /tmp/menu.log && no "menu does not open at start" || ok "opens on the menu"
+# What is on the panel, from the start to a new game begun on the menu. A plain file stands in for the panel.
+cat > /tmp/panel.pl <<'P'
+# panel.pl <file> <loading picture>: what the panel shows over time, one word for each kind of picture
+my ($file, $pic) = @ARGV; my $load = do { local (@ARGV, $/) = $pic; <> }; my ($last, $kind, $n) = ('', '', 0);
+while (-e $file) {
+    my $d = do { local (@ARGV, $/) = $file; <> } // ''; select undef, undef, undef, 0.02; next if length $d != 108800 || $d eq $last; $last = $d;
+    my %c; $c{$_}++ for unpack 'v*', $d; my $black = $c{0} // 0; my $bar = join('', map { substr $d, (160 + $_) * 640, 640 } 0) =~ /\xe3\xd0\xe3\xd0/;
+    my $k = substr($d, 0, 90000) eq substr($load, 0, 90000) ? 'start-up' : keys %c < 3 ? 'blank' : $black > 45000 && $bar ? 'level-loading' : 'game';
+    if ($k ne $kind) { print "$k\n"; $kind = $k; $n = 0 } $n++; print "moving\n" if $k eq 'game' && $n == 25;
+}
+P
+su t-map12 -c "head -c 108800 /dev/zero > ~/panel; echo 'wait 60; closemenu; map map12; wait 60; +left; wait 100; quit' > ~/p.cfg; perl /tmp/panel.pl ~/panel /usr/share/brutalzero/loading.565 > /tmp/seen & SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null LV_LINUX_FBDEV_DEVICE=~/panel timeout 60 $R/bin/brutalzero +menu_main +exec ~/p.cfg > /tmp/panel.log 2>&1; rm ~/panel; sleep .3"
+seen=$(grep -v blank /tmp/seen | tr '\n' ' '); grep -aq "video driver evdev" /tmp/panel.log || no "SDL took a display: $(grep -a 'video driver' /tmp/panel.log)"
+case "$seen" in "start-up game "*"level-loading game "*moving*) ok "the panel shows: $seen";; *) no "the panel shows: $seen";; esac
+su t-map11 -c "echo 'wait 60; printinv; quit' > ~/i.cfg; SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +map map11 +exec ~/i.cfg" > /tmp/inv.log 2>&1
+grep -q "BZ_Pistol #" /tmp/inv.log && ! grep -q "BdRifle #" /tmp/inv.log && ok "a new game starts with the pistol" || no "wrong first weapon: $(grep '#' /tmp/inv.log | tr -d '\n')"
 echo 'god; give BZ_MP40; give BZ_GrenadeLauncher; give BZ_Railgun; give FlakCannon; give PlasmaAmmo 200; give FlakAmmo 10; wait 5; use BZ_MP40; wait 30; +attack; wait 40; -attack; wait 10; use BZ_GrenadeLauncher; wait 30; +attack; wait 20; -attack; wait 60; use BZ_Railgun; wait 30; +attack; wait 20; -attack; wait 40; use FlakCannon; wait 30; +attack; wait 10; -attack; wait 60; printinv; quit' > /tmp/guns.cfg
 su t-map14 -c "SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +map map14 +exec /tmp/guns.cfg" > /tmp/guns.log 2>&1
 left() { sed -n "s/^ *$1 #[0-9]* (\([0-9]*\)\/.*/\1/p" /tmp/guns.log | tail -1; }    # from the inventory it prints

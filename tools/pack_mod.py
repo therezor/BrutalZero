@@ -3,8 +3,8 @@
 Usage: pack_mod.py <mod dir> <brutalv20b.pk3> <dir with TITLEPIC.png and M_DOOM.png> <out.pk3>"""
 import array, io, math, os, random, sys, wave, zipfile
 
-ART = ("MP40", "MP4S", "MP4R", "GLAN", "GLAF", "GLR1", "GLAP", "RAIL", "RAIS", "RAIF", "RAIR", "SRCG")
-SOUNDS = {"MP40.OGG": "mp40", "DSGRFIRE": "launcher", "DSGROPEN": "open", "DSGRLOAD": "load", "DSGRCLOS": "close"}
+ART = ("PISG", "PISS", "PISF", "PISR", "MP40", "MP4S", "MP4R", "GLAN", "GLAF", "GLR1", "GLAP", "RAIL", "RAIS", "RAIF", "RAIR", "SRCG")
+SOUNDS = {"DSPISTOL.OGG": "pistol", "MP40.OGG": "mp40", "DSGRFIRE": "launcher", "DSGROPEN": "open", "DSGRLOAD": "load", "DSGRCLOS": "close"}
 
 def railgun():
     """Brutal Doom has no sound of its own for the railgun: a crack, then a falling hum."""

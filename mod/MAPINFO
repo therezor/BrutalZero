@@ -10,6 +10,7 @@ gameinfo
 	titlemusic = "$MUSIC_DM2TTL"
 	dimcolor = "00 00 00"
 	dimamount = 0.35
+	playerclasses = "BZ_Marine"
 }
 
 // Three skills made for a thumb keyboard: soldiers shoot instantly, so they hurt less.
