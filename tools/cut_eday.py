@@ -9,8 +9,10 @@ the dialogue goes from scripts meant for 640x400 to our own subtitles (mod/STORY
 import collections, concurrent.futures as cf, io, os, re, struct, subprocess, sys, zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from raw_art import wad_lumps
+from rims import rims
 from hidden_rooms import settle
 from model_sprites import RENAME, RUBBLE, sprites
+from tank_view import TEXTURES as TANK_VIEW, pictures as tank_view
 
 # level in the pack -> level in the game, and its music
 LEVELS = {"MAP12": ("MAP12", "EDMU11"), "MAP15": ("MAP15", "EDMU14"), "MAP16": ("MAP16", "EDMU13"), "MAP18B": ("MAP18", "EDMU16"),
@@ -25,6 +27,7 @@ SWAP = {("MAP16", 848, 5024): ENEMY_TANK, ("MAP20", 2952, -11760): ENEMY_TANK, (
 # ... and on these there was nothing: level, x, y, angle, what
 ADD = [("MAP12", -2900, -1080, 180, BIKE), ("MAP15", -7050, -6000, 90, TANK), ("MAP15", -7182, -6002, 90, BIKE),
        ("MAP16", -7780, 4700, 90, BIKE), ("MAP21", -150, -2050, 90, MECH)]
+CANYONS = {"MAP12", "MAP15"}                # their cliffs get rims (rims.py)
 # The army on the last level: 80 marines who looked for somebody to shoot every tic, with bullets that felt their way in
 # steps of 2 units, 100 a tic. Half of the crowd at the start stays, thinks every other tic, and shoots thicker bullets.
 ARMY = {4304, 4105, 4106, 4107}
@@ -35,7 +38,7 @@ DROP = {9800, 9801, 9802, 9803, 9804, 9810, 9811, 9812, 9813, 9814, 9820, 9821, 
 # Subtitles for the 640x400 scripts: which of our scenes a class starts instead
 SCENES = {"edaytxt01": 1, "edaytxt02": 2, "edaytxt03": 3, "edaytxt04": 4, "edaytxt05": 5}
 # Pictures and sounds that our own code uses (mod/VEHICLES)
-OURS = {"TNK1", "TNK9", "TANK", "TNKZ", "TNHD", "MECH", "MEKH", "BIKP", "BKHL", "BKHR", "BKHU", "8762"}
+OURS = {"TNK1", "TNK9", "TANK", "TNKZ", "MECH", "MEKH", "BIKP", "BKHL", "BKHR", "BKHU", "8762"}
 OUR_SOUNDS = {"tnkengs", "tankf", "tankre", "carste", "carcrash", "infrared", "mechwlk", "mechjump", "bike1", "bike1d", "bikesk", "bikesk2", "bikestrt", "mislfire"}
 PARTS = {"THINGS", "LINEDEFS", "SIDEDEFS", "VERTEXES", "SEGS", "SSECTORS", "NODES", "SECTORS", "REJECT", "BLOCKMAP",
          "BEHAVIOR", "SCRIPTS", "TEXTMAP", "ZNODES", "DIALOGUE", "ENDMAP"}
@@ -62,7 +65,7 @@ while i < len(lumps):
     name = lumps[i][0]; i += 1; parts = []
     while i < len(lumps) and lumps[i][0] in PARTS: parts.append(lumps[i]); i += 1
     levels[name] = parts
-numbers, textures, scripts, maps = collections.Counter(), set(), "", []
+numbers, textures, scripts, maps, tops = collections.Counter(), set(), "", [], []
 fix = lambda v: struct.pack("<i", round(v * 65536))
 # The place and time of a level, big letters over the health and ammunition: up. The radio, 640x400: off the screen.
 MOVES = [(struct.pack("<i", int(a * 65536)), fix(b)) for a, b in ((0.7, 0.13), (0.74, 0.19), (0.78, 0.25), (0.82, 0.31))] + [(fix(v), fix(2000)) for v in (340, 360, 370)]
@@ -71,6 +74,7 @@ for src, (dst, _) in LEVELS.items():
     if "VERTEXES" in parts:
         things, (moved, gone) = settle(parts); levels[src] = [(n, things if n == "THINGS" else d) for n, d in levels[src]]
         if moved or gone: print(f"{dst}: {moved} from hidden rooms stand on the level now, {gone} left out")
+        if src in CANYONS: tops += rims(dst, dict(levels[src]))
     for name, d in levels[src]:
         if name == "THINGS":
             keep = bytearray()
@@ -104,6 +108,7 @@ for src, (dst, _) in LEVELS.items():
 textures |= {x.upper() for x in re.findall(r'(?:TEXTURE_\w+|sky\w*)\s*,\s*"(\w+)"', scripts)}
 textures |= {x.upper() for x in re.findall(r'sky\d\s*=\s*"?(\w+)', text("mapinfo"))}
 body, dirs = bytearray(), b""
+maps.append(("BZRIMS", "\n".join(tops).encode() + b"\n"))
 for n, d in maps: dirs += struct.pack("<ii8s", 12 + len(body), len(d), n.encode()); body += d
 open(out_maps, "wb").write(b"PWAD" + struct.pack("<ii", len(maps), 12 + len(body)) + body + dirs)
 
@@ -154,6 +159,8 @@ bd_pictures = {base(n) for n in bd_files if n.startswith("sprites/")}
 for n in files:
     if n.startswith("sprites/") and base(n)[:4] in used and base(n) not in bd_pictures and base(n)[:4] not in ("PLAY", "POSS", "TNT1"): out["sprites/" + base(n).lower()] = read(n)
 for n, d in sprites(read, files): out["sprites/" + n.lower()] = d
+for n, d in tank_view(read): out["patches/" + n] = d
+out["textures.tank"] = TANK_VIEW.encode()
 anim = "\n".join(strip(text(n)) for n in sorted(top) if n.split(".")[0] == "animdefs" or n == "animfsa")
 blocks = [b for b in re.split(r"(?im)^(?=\s*(?:texture|flat|switch|warp2?|animatedDoor|cameratexture)\b)", anim) if b.strip()]
 keep_anim = []

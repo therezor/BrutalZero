@@ -24,7 +24,7 @@ n=0; for m in $MAPS; do play "$m" & n=$((n + 1)); [ $((n % 5)) = 0 ] && wait; do
 [ $n = 16 ] || no "$n levels, expected 16"
 for m in $MAPS; do
     f=$(wc -l < "/tmp/$m.frames" 2>/dev/null || echo 0); l=/tmp/$m.log
-    grep -aiE "script error|unknown (type|texture)|damaged|could not|couldn't|fatal|segmentation|invalid" "$l" | grep -av fluid | sort | uniq -c | head -5
+    grep -aiE "script error|unknown (type|texture|patch)|damaged|could not|couldn't|fatal|segmentation|invalid" "$l" | grep -av fluid | sort | uniq -c | head -5
     built=$(sed -n 's/^BZ *nodes built *\([0-9]*\) ms.*/\1/p' "$l"); ms=$(sed -n 's/^BZ level .* in \([0-9]*\) ms/\1/p' "$l")
     if grep -aqi "^$m - " "$l" && [ "$f" -ge 120 ]; then ok "$(grep -ai "^$m - " "$l" | head -1 | tr -d '\r'): loaded in ${ms:-?} ms (search tree ${built:-?} ms), $f frames, exit $(cat "/tmp/$m.code")"
     else no "$m: $f frames"; tail -5 "$l"; fi
@@ -95,11 +95,16 @@ my %seen; @w = grep { !$seen{lc $_}++ } @w; my @bad = grep { !defined $s{lc $_} 
 P
 apt-get install -y -qq --no-install-recommends unzip > /dev/null 2>&1; heard=$(perl /tmp/sounds.pl) && ok "$heard sounds, none missing" || no "sounds without a file: $heard"
 # The vehicles: get in, drive and shoot, get out; and the enemy's tank on the third level is there.
-useradd -m t-ride
-ride() { echo "god; notarget; wait 60; warp $2; wait 8; +use; wait 2; -use; wait 30; printinv; echo RIDING; +forward; +attack; wait 40; -attack; -forward; +use; wait 2; -use; wait 30; printinv; wait 5; quit" > /home/t-ride/$1.cfg
-    su t-ride -c "SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +skill 1 +map $1 +exec ~/$1.cfg" > /tmp/ride.$1.log 2>&1
+ride() { useradd -m "t-ride-$1"; echo "god; notarget; wait 60; warp $2; wait 8; +use; wait 2; -use; wait 30; printinv; echo RIDING; +forward; +attack; wait 40; -attack; -forward; +use; wait 2; -use; wait 30; printinv; wait 5; quit" > /home/t-ride-$1/$1.cfg
+    su "t-ride-$1" -c "SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +skill 1 +map $1 +exec ~/$1.cfg" > /tmp/ride.$1.log 2>&1
     perl -ne '$k = 1 if /^RIDING/; $n[$k // 0]++ if /^\s*BZ_Ride #/; END { exit !($n[0] && !$n[1]) }' /tmp/ride.$1.log; }
-ride map20 "-13536 -4716" && ride map21 "-150 -2110" && ride map12 "-2850 -1080" && ride map16 "-7780 4640" && ok "tank, walker and motorcycles: in, off and out again" || no "a vehicle does not work: $(grep -a BZ_Ride /tmp/ride.*.log | tr '\n' ' ')"
+rides=(); for r in "map20 -13536 -4716" "map21 -150 -2110" "map12 -2850 -1080" "map16 -7780 4640"; do ride "${r%% *}" "${r#* }" & rides+=($!); done
+all=1; for r in "${rides[@]}"; do wait "$r" || all=; done
+[ -n "$all" ] && ok "tank, walker and motorcycles: in, off and out again" || no "a vehicle does not work: $(grep -a BZ_Ride /tmp/ride.*.log | tr '\n' ' ')"
+# A motorcycle in the channel of the second level: 60 tics of gas take it 770 units far on a road, in water much less.
+su t-ride-map12 -c "echo 'god; notarget; wait 60; warp -3900 100; wait 3; summon BZ_Bike; wait 8; +use; wait 2; -use; wait 60; currentpos; +forward; wait 60; currentpos; quit' > ~/wet.cfg; SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +skill 1 +map map15 +exec ~/wet.cfg" > /tmp/wet.log 2>&1
+far=$(perl -ne 'push @p, [$1, $2] if /position: \(([-\d.]+),([-\d.]+)/; END { print @p == 2 ? int sqrt(($p[0][0] - $p[1][0]) ** 2 + ($p[0][1] - $p[1][1]) ** 2) : 0 }' /tmp/wet.log)
+[ "$far" -gt 300 ] && [ "$far" -lt 600 ] && ok "water slows the motorcycle: $far units" || no "motorcycle in water: $far units"
 # On the first level the map itself has nobody near the start. Walk about for 25 s: some must have been met.
 useradd -m t-walk
 { printf 'god; wait 10; '; for t in "left 11" "right 17" "left 26" "right 9" "left 22"; do set -- $t; printf '+forward; wait 40; +%s; wait %s; -%s; wait 35; +jump; wait 4; -jump; wait 30; +%s; wait 8; -%s; wait 40; -forward; echo LIST; currentpos; monster; ' $1 $2 $1 $1 $1; done; echo quit; } > /home/t-walk/w.cfg

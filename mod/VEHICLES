@@ -207,7 +207,7 @@ class BZ_Ride : Inventory
 	double lean, dip, kick;     // degrees: to the left; the nose, down; what the gun does to it
 	double revs, stride;        // the engine, 0 to 1; the walker's legs, a step is 180
 	int gear, steps;
-	bool aloft;
+	bool aloft, wet;
 	Default { Inventory.MaxAmount 1; +INVENTORY.UNTOSSABLE; +INVENTORY.UNDROPPABLE; }
 
 	void Start(BZ_Vehicle from)
@@ -224,7 +224,7 @@ class BZ_Ride : Inventory
 		me.SetOrigin((from.pos.xy, me.pos.z), true);
 		me.angle = from.angle;
 		me.ViewHeight = from.eye;
-		me.JumpZ = from is "BZ_Mech" ? 14 : 0;
+		me.JumpZ = from is "BZ_Mech" ? 11 : 0;                                             // not so high that it gets on top of the cliffs
 		me.A_SetSize(from.wide, -1, false);
 		if (!me.TestMobjLocation()) me.A_SetSize(size, -1, false);                      // no room for all of it
 		me.GiveInventoryType(from.gun);
@@ -354,6 +354,15 @@ class BZ_Ride : Inventory
 			else { go *= was.coast; if (abs(go) < 0.3) go = 0; }
 			if (me.waterlevel > 1) go *= 0.9;
 		}
+		bool water = bike && ground && (me.waterlevel > 0 || me.GetFloorTerrain().IsLiquid);
+		if (water)
+		{
+			// Water holds the wheels: soon it does no more than 40 km/h, and wading throws up water.
+			if (go > before) go = before + (go - before) * 0.5;
+			if (abs(go) > 8) go -= (go > 0 ? go - 8 : go + 8) * 0.12;
+			if (!wet ? abs(go) > 3 : abs(go) > 5 && level.time % 9 == 0) me.HitFloor();
+		}
+		wet = water;
 		if (bike)
 		{
 			// It turns by leaning, and the lean takes a moment. Standing, you push it around with your feet.
@@ -512,10 +521,10 @@ class BZ_TankGun : BZ_RideGun
 	States
 	{
 	Ready:
-		TNHD A 1 A_WeaponReady(WRF_NOSWITCH);
+		TNKV A 1 { A_WeaponReady(WRF_NOSWITCH | WRF_NOBOB); A_SetCrosshair(-1); }        // it has a sight of its own (STORY)
 		Loop;
 	Select:
-		TNHD A 1 A_Raise(24);
+		TNKV A 1 A_Raise(24);
 		Loop;
 	Deselect:
 		TNT1 A 0 A_Lower(200);
@@ -523,16 +532,16 @@ class BZ_TankGun : BZ_RideGun
 	Fire:
 		TNT1 A 0 BZ_IfLoaded("Ready");
 		TNT1 A 0 { invoker.loaded = level.time + 40; A_PlaySound("TANKF", CHAN_WEAPON); BZ_Shell("BZ_TankShell", 0, 0); BZ_Kick(6, 3); A_QuakeEx(2, 2, 2, 6, 0, 64); }
-		TNHD B 2 Bright;
-		TNHD C 1 Bright;
-		TNHD D 2;
-		TNHD A 6;
-		TNHD A 0 A_PlaySound("TANKRE", CHAN_AUTO);
+		TNKV B 2 Bright;
+		TNKV C 2 Bright;
+		TNKV D 3;
+		TNKV A 4;
+		TNKV A 0 A_PlaySound("TANKRE", CHAN_AUTO);
 		Goto Ready;
 	AltFire:
-		TNHD F 1 Bright { A_PlaySound("pb/mg42fir1", CHAN_WEAPON); BZ_Bullets(2, 18, 8); }
-		TNHD A 2;
-		TNHD A 0 A_ReFire;
+		TNKV F 1 Bright { A_PlaySound("pb/mg42fir1", CHAN_WEAPON); BZ_Bullets(2, 18, 12); }
+		TNKV A 2;
+		TNKV A 0 A_ReFire;
 		Goto Ready;
 	Spawn:
 		TNT1 A -1;

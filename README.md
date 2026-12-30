@@ -14,8 +14,9 @@ Sergeant Mark IV, made to run at 30 fps or more on the M5Stack CardputerZero and
   through teleporters too (`mod/STORY`; `bz_arrow 0` hides it).
 - **Vehicles** (`mod/VEHICLES`). Press **E** or **Enter** next to one to get in or out; people in front get run over.
   - *Motorcycle:* **F** gas, **X** brake, **Z C** lean into the curve, **Space** slides round a corner. It has four gears
-    and no gun: 118 km/h is the weapon. Walls and bodies cost speed.
+    and no gun: 118 km/h is the weapon. Walls and bodies cost speed, and in water it does 40 km/h at most.
   - *Tank:* rolls on when you let go, and the tracks follow where the turret looks. **Space** cannon, **N** machine gun.
+    You look out of the hatch, over the hull and the gun; the picture is made from the pack's 3D model (`tools/tank_view.py`).
   - *Walker:* **Space** guns, **N** rockets, **M** jumps, and whoever is below when it lands has had it.
   - The enemy has tanks as well.
 - **More people than monsters.** Nine out of ten enemies are soldiers: most demons become BDLite's (`mod/DECORATE`).
@@ -139,6 +140,10 @@ The game draws one frame per game tic, 35 a second, when the Zero keeps up. What
 - **Profile-guided build** for the Cortex-A53, and four drawing threads.
 
 The horizon tilts when the view rolls (a motorcycle in a curve), which LZDoom's software renderer could not do.
+
+**No holes in the distance.** Where a level's land ends, the ground now goes on to the horizon; there was sky below it.
+And the cliffs around the two canyon levels end a little over the hills in front of them (`tools/rims.py`). They were 500
+units high, and from the road they stood in the sky like slabs, cut off upright by a nearer piece of sky.
 
 Two LZDoom faults are fixed as well: a crash when FluidSynth music has no sound font, and a five-second limit
 that could crash the game after the launcher had paused it.

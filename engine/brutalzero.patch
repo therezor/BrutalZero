@@ -810,7 +810,7 @@ index 892b3a7..d89954c 100644
  	// Add the sector of the (x,y) point to sector_list.
  
 diff --git a/src/p_setup.cpp b/src/p_setup.cpp
-index df03e61..9b6ebd3 100644
+index df03e61..f7a105d 100644
 --- a/src/p_setup.cpp
 +++ b/src/p_setup.cpp
 @@ -100,6 +100,7 @@
@@ -821,13 +821,54 @@ index df03e61..9b6ebd3 100644
  #include "md5.h"
  #include "compatibility.h"
  #include "po_man.h"
-@@ -134,6 +135,20 @@ extern AActor *P_SpawnMapThing (FMapThing *mthing, int position);
+@@ -134,6 +135,61 @@ extern AActor *P_SpawnMapThing (FMapThing *mthing, int position);
  
  extern void P_TranslateTeleportThings (void);
  
 +// BZLOADLOG=1: what each part of loading a level took: time, CPU and reads that had to wait for the disk.
 +#include <sys/resource.h>
 +double BZ_Now ();
++void BZ_FindGround ();		// swrenderer/plane/r_visibleplane.cpp
++
++// [BZ] The lump BZRIMS gives outer walls under the sky a top of their own, lower than the sky's: level, both ends, and the
++// height at each. Only their looks change. Kept as a plane over the line, which the renderer knows how to project.
++static TArray<secplane_t> bz_rims;
++static TArray<int> bz_rimof;	// by line: 0 for none, or its place in bz_rims + 1
++const secplane_t *BZ_Rim (const line_t *line)
++{
++	const int i = bz_rimof.Size() ? bz_rimof[line->Index()] : 0;
++	return i ? &bz_rims[i - 1] : nullptr;
++}
++static void BZ_LoadRims ()
++{
++	bz_rims.Clear();
++	bz_rimof.Clear();
++	const int lump = Wads.CheckNumForName ("BZRIMS");
++	if (lump < 0) return;
++	FMemLump data = Wads.ReadLump (lump);
++	const FString text = data.GetString();
++	TMap<uint64_t, int> at;
++	auto key = [](int x1, int y1, int x2, int y2) { return uint64_t(uint16_t(x1)) << 48 | uint64_t(uint16_t(y1)) << 32 | uint64_t(uint16_t(x2)) << 16 | uint16_t(y2); };
++	const size_t namelen = level.MapName.Len();
++	for (const char *p = text; p && *p; p = strchr (p, '\n'), p = p ? p + 1 : p)
++	{
++		int x1, y1, x2, y2, z1, z2;
++		if (strncmp (p, level.MapName, namelen) || p[namelen] != ' ' || sscanf (p + namelen, "%d %d %d %d %d %d", &x1, &y1, &x2, &y2, &z1, &z2) != 6) continue;
++		const DVector2 a(x1, y1), d(x2 - x1, y2 - y1);
++		const DVector2 g = d * ((z2 - z1) / MAX(d.LengthSquared(), 1.));
++		secplane_t plane;
++		plane.set (g.X, g.Y, -1., z1 - (g | a));
++		bz_rims.Push (plane);
++		at[key (x1, y1, x2, y2)] = bz_rims.Size();
++	}
++	if (bz_rims.Size() == 0) return;
++	bz_rimof.Resize (level.lines.Size());
++	for (auto &line : level.lines)
++	{
++		int *i = line.backsector ? nullptr : at.CheckKey (key (int(line.v1->fX()), int(line.v1->fY()), int(line.v2->fX()), int(line.v2->fY())));
++		bz_rimof[line.Index()] = i ? *i : 0;
++	}
++}
 +static void BZ_Mark (const char *done)
 +{
 +	static const bool log = getenv ("BZLOADLOG") != nullptr;
@@ -842,7 +883,7 @@ index df03e61..9b6ebd3 100644
  void P_ParseTextMap(MapData *map, FMissingTextureTracker &);
  
  extern int numinterpolations;
-@@ -3244,6 +3259,7 @@ void P_FreeLevelData ()
+@@ -3244,6 +3300,7 @@ void P_FreeLevelData ()
  
  void P_SetupLevel(const char *lumpname, int position, bool newGame)
  {
@@ -850,7 +891,7 @@ index df03e61..9b6ebd3 100644
  	cycle_t times[20];
  #if 0
  	FMapThing *buildthings;
-@@ -3472,6 +3488,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+@@ -3472,6 +3529,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
  	}
  	bool reloop = false;
  
@@ -858,7 +899,7 @@ index df03e61..9b6ebd3 100644
  	if (!ForceNodeBuild)
  	{
  		// Check for compressed nodes first, then uncompressed nodes
-@@ -3567,6 +3584,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+@@ -3567,6 +3625,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
  	uint64_t startTime = 0, endTime = 0;
  
  	bool BuildGLNodes;
@@ -866,7 +907,7 @@ index df03e61..9b6ebd3 100644
  	if (ForceNodeBuild)
  	{
  		BuildGLNodes = RequireGLNodes || multiplayer || demoplayback || demorecording || genglnodes;
-@@ -3638,10 +3656,12 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+@@ -3638,10 +3697,12 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
  	level.headgamenode = level.gamenodes.Size() > 0 ? &level.gamenodes[level.gamenodes.Size() - 1] : level.nodes.Size() ? &level.nodes[level.nodes.Size() - 1] : nullptr;
  
  	times[10].Clock();
@@ -879,7 +920,7 @@ index df03e61..9b6ebd3 100644
  	P_LoadReject(map, buildmap);
  	times[11].Unclock();
  
-@@ -3650,6 +3670,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+@@ -3650,6 +3711,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
  	times[12].Unclock();
  
  	times[13].Clock();
@@ -887,7 +928,7 @@ index df03e61..9b6ebd3 100644
  	P_FloodZones();
  	times[13].Unclock();
  
-@@ -3675,6 +3696,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+@@ -3675,6 +3737,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
  		P_Spawn3DFloors();
  
  		times[14].Clock();
@@ -895,7 +936,7 @@ index df03e61..9b6ebd3 100644
  		P_SpawnThings(position);
  
  		for (i = 0; i < MAXPLAYERS; ++i)
-@@ -3736,6 +3758,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+@@ -3736,6 +3799,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
  
  	times[16].Clock();
  	if (reloop) P_LoopSidedefs(false);
@@ -903,13 +944,15 @@ index df03e61..9b6ebd3 100644
  	PO_Init();				// Initialize the polyobjs
  	if (!level.IsReentering())
  		P_FinalizePortals();	// finalize line portals after polyobjects have been initialized. This info is needed for properly flagging them.
-@@ -3822,8 +3845,13 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+@@ -3822,8 +3886,15 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
  	// preload graphics and sounds
  	if (precache)
  	{
 +	BZ_Mark ("specials");
 +	BZ_LevelStep (0.9f, 0.5f);
  		P_PrecacheLevel();
++	BZ_FindGround ();
++	BZ_LoadRims ();
 +	BZ_Mark ("textures");
 +	BZ_LevelStep (0.9f, 1.f);
  		S_PrecacheLevel();
@@ -1612,6 +1655,157 @@ index 5e8e2cf..3b01cfa 100644
  	end_lock.unlock();
  
  	// Clean up
+diff --git a/src/swrenderer/line/r_line.cpp b/src/swrenderer/line/r_line.cpp
+index 10c63ed..4d3cf6b 100644
+--- a/src/swrenderer/line/r_line.cpp
++++ b/src/swrenderer/line/r_line.cpp
+@@ -64,6 +64,8 @@ CVAR(Bool, r_fogboundary, true, 0)
+ CVAR(Bool, r_drawmirrors, true, 0)
+ EXTERN_CVAR(Bool, r_fullbrightignoresectorcolor);
+ 
++const secplane_t *BZ_Rim(const line_t *line);
++
+ namespace swrenderer
+ {
+ 	SWRenderLine::SWRenderLine(RenderThread *thread)
+@@ -729,7 +731,8 @@ namespace swrenderer
+ 		}
+ 		else
+ 		{
+-			mCeilingClipped = walltop.Project(Thread->Viewport.get(), mFrontSector->ceilingplane, &WallC, mLineSegment, renderportal->MirrorFlags & RF_XFLIP);
++			const secplane_t *rim = mBackSector ? nullptr : BZ_Rim(mLineSegment->linedef);		// [BZ] p_setup.cpp
++			mCeilingClipped = walltop.Project(Thread->Viewport.get(), rim ? *rim : mFrontSector->ceilingplane, &WallC, mLineSegment, renderportal->MirrorFlags & RF_XFLIP);
+ 			mFloorClipped = wallbottom.Project(Thread->Viewport.get(), mFrontSector->floorplane, &WallC, mLineSegment, renderportal->MirrorFlags & RF_XFLIP);
+ 		}
+ 
+diff --git a/src/swrenderer/plane/r_visibleplane.cpp b/src/swrenderer/plane/r_visibleplane.cpp
+index 329829f..8c5b3ba 100644
+--- a/src/swrenderer/plane/r_visibleplane.cpp
++++ b/src/swrenderer/plane/r_visibleplane.cpp
+@@ -22,6 +22,7 @@
+ 
+ #include <stdlib.h>
+ #include <float.h>
++#include <algorithm>
+ 
+ #include "templates.h"
+ #include "i_system.h"
+@@ -36,6 +37,7 @@
+ #include "cmdlib.h"
+ #include "d_net.h"
+ #include "g_level.h"
++#include "g_levellocals.h"
+ #include "a_dynlight.h"
+ #include "swrenderer/r_memory.h"
+ #include "swrenderer/r_renderthread.h"
+@@ -51,6 +53,47 @@
+ 
+ CVAR(Bool, tilt, false, 0);
+ 
++// [BZ] Where the land ends below your eyes, there was sky under the horizon, and this renderer starts its picture over there:
++// a hole in the world. Now the ground goes on to the horizon. It is the level's most common outdoor floor.
++CVAR(Bool, r_ground, true, CVAR_ARCHIVE)
++static const sector_t *bz_ground;
++
++void BZ_FindGround()			// at the start of a level
++{
++	struct Kind { FTextureID flat; double area; };
++	TArray<Kind> kinds;
++	TArray<double> areas(level.sectors.Size(), true);
++	bz_ground = nullptr;
++	auto outdoors = [](const sector_t &s) { return s.GetTexture(sector_t::ceiling) == skyflatnum && s.GetTexture(sector_t::floor) != skyflatnum &&
++		s.ceilingplane.ZatPoint(s.centerspot) > s.floorplane.ZatPoint(s.centerspot); };
++	for (auto &sec : level.sectors)
++	{
++		double area = 0;
++		for (auto line : sec.Lines)
++		{
++			if (line->frontsector == line->backsector) continue;
++			const double cross = (line->v1->fX() - sec.centerspot.X) * (line->v2->fY() - sec.centerspot.Y) - (line->v2->fX() - sec.centerspot.X) * (line->v1->fY() - sec.centerspot.Y);
++			area += line->frontsector == &sec ? -cross : cross;
++		}
++		areas[sec.sectornum] = fabs(area);
++		if (!outdoors(sec)) continue;
++		unsigned k = 0;
++		while (k < kinds.Size() && kinds[k].flat != sec.GetTexture(sector_t::floor)) k++;
++		if (k == kinds.Size()) kinds.Push({ sec.GetTexture(sector_t::floor), 0. });
++		kinds[k].area += fabs(area);
++	}
++	if (kinds.Size() == 0) return;
++	Kind most = kinds[0];
++	for (auto &k : kinds) if (k.area > most.area) most = k;
++	// of the places with this floor the one at the middle height
++	TArray<const sector_t *> all;
++	for (auto &sec : level.sectors) if (outdoors(sec) && sec.GetTexture(sector_t::floor) == most.flat) all.Push(&sec);
++	std::sort(all.begin(), all.end(), [](const sector_t *a, const sector_t *b) {
++		const double za = a->floorplane.ZatPoint(a->centerspot), zb = b->floorplane.ZatPoint(b->centerspot); return za != zb ? za < zb : a->sectornum < b->sectornum; });
++	double sum = 0;
++	for (auto sec : all) if ((sum += areas[sec->sectornum]) >= most.area / 2) { bz_ground = sec; break; }
++}
++
+ namespace swrenderer
+ {
+ 	VisiblePlane::VisiblePlane(RenderThread *thread)
+@@ -101,6 +144,39 @@ namespace swrenderer
+ 		}
+ 	}
+ 
++	// [BZ] Takes what is under the horizon away from the sky and draws ground there.
++	void VisiblePlane::RenderGround(RenderThread *thread)
++	{
++		if (bz_ground == nullptr || !r_ground) return;
++		auto viewport = thread->Viewport.get();
++		const int horizon = clamp(int(viewport->CenterY + 1), 0, viewheight);
++		int x1 = right, x2 = left;
++		for (int x = left; x < right; x++)
++			if (top[x] < bottom[x] && bottom[x] > horizon) { x1 = MIN(x1, x); x2 = x + 1; }
++		if (x1 >= x2) return;
++
++		VisiblePlane *land = thread->FrameMemory->NewObject<VisiblePlane>(thread);
++		land->left = x1;
++		land->right = x2;
++		for (int x = x1; x < x2; x++)
++		{
++			if (top[x] >= bottom[x] || bottom[x] <= horizon) continue;
++			land->top[x] = MAX<int>(top[x], horizon);
++			land->bottom[x] = bottom[x];
++			bottom[x] = horizon;			// at or over the top of the column: nothing left of the sky
++		}
++		double z = bz_ground->floorplane.ZatPoint(bz_ground->centerspot);
++		if (z > viewport->viewpoint.Pos.Z - 40) z = viewport->viewpoint.Pos.Z - 40;
++		land->height.set(0., 0., 1., -z);
++		land->picnum = bz_ground->GetTexture(sector_t::floor);
++		land->lightlevel = bz_ground->lightlevel;
++		land->colormap = GetColorTable(bz_ground->Colormap, bz_ground->SpecialColors[sector_t::floor]);
++		land->xform.xOffs = land->xform.yOffs = land->xform.baseyOffs = 0;
++		land->xform.Angle = land->xform.baseAngle = 0.;
++		land->xform.xScale = land->xform.yScale = 0.25;		// coarser, as all of it is far away
++		land->Render(thread, OPAQUE, false, false);
++	}
++
+ 	void VisiblePlane::Render(RenderThread *thread, fixed_t alpha, bool additive, bool masked)
+ 	{
+ 		if (left >= right)
+@@ -108,6 +184,7 @@ namespace swrenderer
+ 
+ 		if (picnum == skyflatnum) // sky flat
+ 		{
++			RenderGround(thread);
+ 			RenderSkyPlane renderer(thread);
+ 			renderer.Render(this);
+ 		}
+diff --git a/src/swrenderer/plane/r_visibleplane.h b/src/swrenderer/plane/r_visibleplane.h
+index afb493c..f4e0284 100644
+--- a/src/swrenderer/plane/r_visibleplane.h
++++ b/src/swrenderer/plane/r_visibleplane.h
+@@ -48,6 +48,7 @@ namespace swrenderer
+ 
+ 		void AddLights(RenderThread *thread, FLightNode *node);
+ 		void Render(RenderThread *thread, fixed_t alpha, bool additive, bool masked);
++		void RenderGround(RenderThread *thread);
+ 
+ 		VisiblePlane *next = nullptr;		// Next visplane in hash chain -- killough
+ 
 diff --git a/src/swrenderer/r_renderthread.h b/src/swrenderer/r_renderthread.h
 index a17a497..f702ad0 100644
 --- a/src/swrenderer/r_renderthread.h
