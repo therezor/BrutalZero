@@ -85,12 +85,21 @@ older() {  # older <name> <lines of the key section>...
     [ -z "$lost" ]
 }
 older old2 M=+jump S=menu_save L=menu_load && older old3 M=+altattack N=+reload B=+zoom "L=netevent lastgun" J=weapprev H=+jump 9=menu_save 0=menu_load && ok "older settings get the new keys once, and keep what their owner changed" || no "older settings: $(grep -hE '^[A-Z0-9]=' /home/t-old[23]/.local/share/brutalzero/brutalzero.ini | tr '\n' ' ')"
+# Every sound our own code asks for, and every one the level pack brings, must lead to a file: one that does not is only silent.
+su t-map12 -c "echo 'wait 5; soundlist; quit' > ~/s.cfg; SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +map map12 +exec ~/s.cfg" > /tmp/sounds.log 2>&1
+cat > /tmp/sounds.pl <<'P'
+my %s; open L, '/tmp/sounds.log'; while (<L>) { s/\x1c.//g; $s{lc $1} = $2 if /^\s*\d+\. (\S+) (.*\S)/ }
+my @w; for my $p (qw(story brutalzero)) { for (`unzip -p /usr/share/brutalzero/$p.pk3 'sndinfo*' 'SNDINFO*' 2>/dev/null`) { push @w, $1 if /^\s*(?:\$random\s+)?([\w\/.-]+)\s/ } }
+for (`unzip -p /usr/share/brutalzero/brutalzero.pk3 VEHICLES STORY`) { if (/PlaySound\(([^;]*)/) { my $x = $1; push @w, $1 while $x =~ /"([\w\/]+)"/g } push @w, $1 while /(?:Sound|Engine|Starting) "([\w\/]+)"/g }
+my %seen; @w = grep { !$seen{lc $_}++ } @w; my @bad = grep { !defined $s{lc $_} || $s{lc $_} =~ /not present/ } @w; print scalar(@w), " @bad\n"; exit(@bad || @w < 100);
+P
+apt-get install -y -qq --no-install-recommends unzip > /dev/null 2>&1; heard=$(perl /tmp/sounds.pl) && ok "$heard sounds, none missing" || no "sounds without a file: $heard"
 # The vehicles: get in, drive and shoot, get out; and the enemy's tank on the third level is there.
 useradd -m t-ride
 ride() { echo "god; notarget; wait 60; warp $2; wait 8; +use; wait 2; -use; wait 30; printinv; echo RIDING; +forward; +attack; wait 40; -attack; -forward; +use; wait 2; -use; wait 30; printinv; wait 5; quit" > /home/t-ride/$1.cfg
     su t-ride -c "SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +skill 1 +map $1 +exec ~/$1.cfg" > /tmp/ride.$1.log 2>&1
     perl -ne '$k = 1 if /^RIDING/; $n[$k // 0]++ if /^\s*BZ_Ride #/; END { exit !($n[0] && !$n[1]) }' /tmp/ride.$1.log; }
-ride map20 "-13536 -4716" && ride map21 "-150 -2110" && ride map12 "-2850 -1080" && ok "tank, walker and motorcycle: in, off and out again" || no "a vehicle does not work: $(grep -a BZ_Ride /tmp/ride.*.log | tr '\n' ' ')"
+ride map20 "-13536 -4716" && ride map21 "-150 -2110" && ride map12 "-2850 -1080" && ride map16 "-7780 4640" && ok "tank, walker and motorcycles: in, off and out again" || no "a vehicle does not work: $(grep -a BZ_Ride /tmp/ride.*.log | tr '\n' ' ')"
 # On the first level the map itself has nobody near the start. Walk about for 25 s: some must have been met.
 useradd -m t-walk
 { printf 'god; wait 10; '; for t in "left 11" "right 17" "left 26" "right 9" "left 22"; do set -- $t; printf '+forward; wait 40; +%s; wait %s; -%s; wait 35; +jump; wait 4; -jump; wait 30; +%s; wait 8; -%s; wait 40; -forward; echo LIST; currentpos; monster; ' $1 $2 $1 $1 $1; done; echo quit; } > /home/t-walk/w.cfg

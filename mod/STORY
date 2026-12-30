@@ -244,13 +244,15 @@ class BZ_Story : EventHandler
 			int left = max(1, ride.hull * 100 / ride.full);
 			string s = String.Format("%s %d%%", GetDefaultByType(ride.kind).title, left);
 			Put(4, text.Size() > 0 || level.time < taskUntil && task != "" ? 24 : 5, left > 50 ? Font.CR_GREEN : left > 25 ? Font.CR_GOLD : Font.CR_RED, s);
-			if (level.time < ride.since + 175) Lines("E: get out     Space and N: shoot", 118, Font.CR_WHITE);
+			if (ride.kind is "BZ_Bike") Put(268, 5, Font.CR_WHITE, String.Format("%d km/h", int(abs(ride.go) * 4)));
+			if (level.time < ride.since + 210) Lines(ride.kind is "BZ_Bike" ? "F: gas   X: brake   Space: slide   E: get off"
+				: ride.kind is "BZ_Mech" ? "Space: guns   N: rockets   M: jump   E: get out" : "Space: cannon   N: machine gun   E: get out", 72, Font.CR_WHITE);
 			return;
 		}
 		let near = ThinkerIterator.Create("BZ_Vehicle");
 		BZ_Vehicle v;
 		while (v = BZ_Vehicle(near.Next()))
-			if (v.Reachable(me)) { Lines("E: get in the " .. v.title.MakeLower(), 120, Font.CR_WHITE); return; }
+			if (v.Reachable(me)) { Lines((v is "BZ_Bike" ? "E: get on the " : "E: get in the ") .. v.title.MakeLower(), 120, Font.CR_WHITE); return; }
 	}
 }
 

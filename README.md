@@ -12,8 +12,12 @@ Sergeant Mark IV, made to run at 30 fps or more on the M5Stack CardputerZero and
 - **A story you walk forward through.** Levels with three keys and long ways back were left out. Marines and their
   captain talk to you in subtitles, each level opens with your task, and an arrow points to the next key, boss or way out,
   through teleporters too (`mod/STORY`; `bz_arrow 0` hides it).
-- **Vehicles.** Press **E** or **Enter** next to a tank, a walker or a motorcycle to get in or out. The walking keys drive,
-  **Space** and **N** shoot, and people in front get run over. The enemy has tanks as well (`mod/VEHICLES`).
+- **Vehicles** (`mod/VEHICLES`). Press **E** or **Enter** next to one to get in or out; people in front get run over.
+  - *Motorcycle:* **F** gas, **X** brake, **Z C** lean into the curve, **Space** slides round a corner. It has four gears
+    and no gun: 118 km/h is the weapon. Walls and bodies cost speed.
+  - *Tank:* rolls on when you let go, and the tracks follow where the turret looks. **Space** cannon, **N** machine gun.
+  - *Walker:* **Space** guns, **N** rockets, **M** jumps, and whoever is below when it lands has had it.
+  - The enemy has tanks as well.
 - **More people than monsters.** Nine out of ten enemies are soldiers: most demons become BDLite's (`mod/DECORATE`).
 - **Measured levels.** Each was looked at from 50 places on the device; the ones under 30 fps were left out.
 - **Easy to see.** Living enemies are drawn brighter than the room (`r_monsterlight`), haze hides the far end of a
@@ -133,6 +137,8 @@ The game draws one frame per game tic, 35 a second, when the Zero keeps up. What
   lamp posts are 3D models, which this renderer doesn't draw, so the build makes flat pictures of them from 16 sides.
 - **Smaller art and sound** (`tools/slim_bdlite.py`): effect sprites at 64 pixels or less, sound at 22 kHz mono.
 - **Profile-guided build** for the Cortex-A53, and four drawing threads.
+
+The horizon tilts when the view rolls (a motorcycle in a curve), which LZDoom's software renderer could not do.
 
 Two LZDoom faults are fixed as well: a crash when FluidSynth music has no sound font, and a five-second limit
 that could crash the game after the launcher had paused it.

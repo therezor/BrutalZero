@@ -509,6 +509,23 @@ index 8c650dd..c43f42f 100644
  
  	AM_LevelInit();
  
+diff --git a/src/g_statusbar/shared_sbar.cpp b/src/g_statusbar/shared_sbar.cpp
+index 9ed3e24..a6d18cf 100644
+--- a/src/g_statusbar/shared_sbar.cpp
++++ b/src/g_statusbar/shared_sbar.cpp
+@@ -184,6 +184,12 @@ void ST_LoadCrosshair(bool alwaysload)
+ 	{
+ 		num = players[consoleplayer].camera->player->ReadyWeapon->IntVar(NAME_Crosshair);
+ 	}
++	if (num < 0)			// [BZ] a weapon that aims at nothing: the bars of a motorcycle
++	{
++		CrosshairImage = NULL;
++		CrosshairNum = 0;
++		return;
++	}
+ 	if (num == 0)
+ 	{
+ 		num = crosshair;
 diff --git a/src/menu/menu.cpp b/src/menu/menu.cpp
 index ec9f382..cb592ae 100644
 --- a/src/menu/menu.cpp
@@ -1744,7 +1761,7 @@ index 12e1ab2..dd6620a 100644
  
  				FTextureID tex = sprdef->GetSpriteFrame(thing->frame, -1, sprangle, &flipX, !!(thing->renderflags & RF_SPRITEFLIP));
 diff --git a/src/swrenderer/scene/r_scene.cpp b/src/swrenderer/scene/r_scene.cpp
-index 74d00c1..3528a3d 100644
+index 74d00c1..91d2d31 100644
 --- a/src/swrenderer/scene/r_scene.cpp
 +++ b/src/swrenderer/scene/r_scene.cpp
 @@ -67,7 +67,7 @@ EXTERN_CVAR(Bool, r_shadercolormaps)
@@ -1756,7 +1773,46 @@ index 74d00c1..3528a3d 100644
  CVAR(Bool, r_models, true, CVAR_ARCHIVE | CVAR_GLOBALCONFIG);
  CVAR(Bool, r_models_carmack, false, CVAR_ARCHIVE | CVAR_GLOBALCONFIG);
  
-@@ -252,15 +252,9 @@ namespace swrenderer
+@@ -196,6 +196,30 @@ namespace swrenderer
+ 		}
+ 	}
+ 
++	// [BZ] This renderer draws upright columns only and ignored roll. The finished view is turned instead, before the gun is
++	// drawn over it, and drawn a little larger, so that no empty corners show.
++	static void BZ_TiltView(DCanvas *canvas, double roll)
++	{
++		if (fabs(roll) < 0.15 || canvas->IsBgra()) return;
++		static TArray<uint8_t> upright;
++		const int w = viewwidth, h = viewheight, pitch = canvas->GetPitch();
++		uint8_t *view = canvas->GetBuffer() + viewwindowy * pitch + viewwindowx;
++		upright.Resize(w * h);
++		for (int y = 0; y < h; y++) memcpy(&upright[y * w], view + y * pitch, w);
++
++		const double a = clamp(roll, -30., 30.) * M_PI / 180, c = cos(a), s = sin(a), e = fabs(s);
++		const double zoom = MIN(w / (w * c + h * e), h / (w * e + h * c));
++		const int dx = int(c * zoom * 65536), dy = int(s * zoom * 65536);          // one pixel to the right, in the upright view
++		for (int y = 0; y < h; y++)
++		{
++			const double v = y + 0.5 - h * 0.5, u = 0.5 - w * 0.5;
++			int sx = int((w * 0.5 + (u * c - v * s) * zoom) * 65536), sy = int((h * 0.5 + (u * s + v * c) * zoom) * 65536);
++			uint8_t *to = view + y * pitch;
++			for (int x = 0; x < w; x++, sx += dx, sy += dy)
++				to[x] = upright[clamp(sy >> 16, 0, h - 1) * w + clamp(sx >> 16, 0, w - 1)];
++		}
++	}
++
+ 	void RenderScene::RenderPSprites()
+ 	{
+ 		// Player sprites needs to be rendered after all the slices because they may be hardware accelerated.
+@@ -203,6 +227,7 @@ namespace swrenderer
+ 		DrawerWaitCycles.Clock();
+ 		DrawerThreads::WaitForWorkers();
+ 		DrawerWaitCycles.Unclock();
++		if (MainThread()->Viewport->RenderTarget == screen) BZ_TiltView(screen, MainThread()->Viewport->viewpoint.Angles.Roll.Normalized180().Degrees);
+ 		MainThread()->DrawQueue->Clear();
+ 		MainThread()->PlayerSprites->Render();
+ 		DrawerThreads::Execute(MainThread()->DrawQueue);
+@@ -252,15 +277,9 @@ namespace swrenderer
  			using namespace std::chrono_literals;
  			std::unique_lock<std::mutex> end_lock(end_mutex);
  			finished_threads++;
@@ -1775,7 +1831,7 @@ index 74d00c1..3528a3d 100644
  			finished_threads = 0;
  		}
  
-@@ -272,6 +266,8 @@ namespace swrenderer
+@@ -272,6 +291,8 @@ namespace swrenderer
  	void RenderScene::RenderThreadSlice(RenderThread *thread)
  	{
  		thread->DrawQueue->Clear();

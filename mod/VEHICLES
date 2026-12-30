@@ -1,6 +1,7 @@
-// Tanks, walkers and a motorcycle: E gets in and out. In one, the walking keys drive, the fire key and the kick key shoot,
-// and whatever is in front gets run over. It takes the hits for you until it blows up. The pictures and sounds are Brutal
-// Doom's own, from Extermination Day; the code is ours.
+// Tanks, walkers and motorcycles: E gets in and out. In one, the walking keys drive and whatever is in front gets run over.
+// The tank and the walker shoot with the fire key and the kick key; a motorcycle has no gun, there the fire key makes it
+// slide. A vehicle takes the hits for you until it blows up. The pictures and sounds are Brutal Doom's own, from
+// Extermination Day; the code is ours.
 
 // A vehicle that waits for you, or that you have left
 class BZ_Vehicle : Actor
@@ -8,10 +9,11 @@ class BZ_Vehicle : Actor
 	string title;               // for the display
 	class<Weapon> gun;
 	int hull;                   // what is left of it
-	double pace, eye, wide;     // speed against walking, height of your eyes, half its width
+	double pace, eye, wide;     // speed against walking (0: it has wheels or tracks), height of your eyes, half its width
+	double topspeed, power, brakes, coast;       // map units a tic; what it gains and loses in a tic; what is left without gas
 	int ram;                    // damage to what it runs into
 	sound engine, starting;
-	class<Actor> top;           // the turret, a picture of its own
+	class<Actor> top;        // the turret, a picture of its own
 	Actor turret;
 	property Title: title;
 	property Gun: gun;
@@ -23,6 +25,10 @@ class BZ_Vehicle : Actor
 	property Engine: engine;
 	property Starting: starting;
 	property Top: top;
+	property TopSpeed: topspeed;
+	property Power: power;
+	property Brakes: brakes;
+	property Coast: coast;
 
 	Default
 	{
@@ -127,7 +133,10 @@ class BZ_Tank : BZ_Vehicle
 		BZ_Vehicle.Title "TANK";
 		BZ_Vehicle.Gun "BZ_TankGun";
 		BZ_Vehicle.Hull 900;
-		BZ_Vehicle.Pace 0.95;
+		BZ_Vehicle.TopSpeed 14;
+		BZ_Vehicle.Power 0.36;
+		BZ_Vehicle.Brakes 1;
+		BZ_Vehicle.Coast 0.94;
 		BZ_Vehicle.Eye 78;
 		BZ_Vehicle.Wide 34;
 		BZ_Vehicle.Ram 600;
@@ -169,11 +178,14 @@ class BZ_Bike : BZ_Vehicle
 		BZ_Vehicle.Title "MOTORCYCLE";
 		BZ_Vehicle.Gun "BZ_BikeGun";
 		BZ_Vehicle.Hull 350;
-		BZ_Vehicle.Pace 1.9;
+		BZ_Vehicle.TopSpeed 30;
+		BZ_Vehicle.Power 0.62;
+		BZ_Vehicle.Brakes 1.2;
+		BZ_Vehicle.Coast 0.985;
 		BZ_Vehicle.Eye 46;
 		BZ_Vehicle.Wide 18;
 		BZ_Vehicle.Ram 250;
-		BZ_Vehicle.Engine "BIKE1B";
+		BZ_Vehicle.Engine "BIKE1";
 		BZ_Vehicle.Starting "BIKESTRT";
 	}
 	States { Spawn: BIKP A -1; Stop; }
@@ -185,8 +197,17 @@ class BZ_Ride : Inventory
 	class<BZ_Vehicle> kind;
 	class<Weapon> mine;         // the gun you had in your hands
 	int hull, full, since;
-	double eye, high, size;
+	double eye, high, size, bob;
 	bool held;                  // E is still down
+	bool rolling;               // the wheels below are set up (not yet in a game saved with 0.4.0)
+
+	double go;                  // speed along where it points, map units a tic
+	double heading, track;      // where you look, and where its tracks point
+	vector2 run, last;          // where it slides to, and where it was a tic ago
+	double lean, dip, kick;     // degrees: to the left; the nose, down; what the gun does to it
+	double revs, stride;        // the engine, 0 to 1; the walker's legs, a step is 180
+	int gear, steps;
+	bool aloft;
 	Default { Inventory.MaxAmount 1; +INVENTORY.UNTOSSABLE; +INVENTORY.UNDROPPABLE; }
 
 	void Start(BZ_Vehicle from)
@@ -203,12 +224,22 @@ class BZ_Ride : Inventory
 		me.SetOrigin((from.pos.xy, me.pos.z), true);
 		me.angle = from.angle;
 		me.ViewHeight = from.eye;
-		me.JumpZ = 0;
+		me.JumpZ = from is "BZ_Mech" ? 14 : 0;
 		me.A_SetSize(from.wide, -1, false);
 		if (!me.TestMobjLocation()) me.A_SetSize(size, -1, false);                      // no room for all of it
 		me.GiveInventoryType(from.gun);
 		me.player.PendingWeapon = Weapon(me.FindInventory(from.gun));
 		me.A_PlaySound(from.starting, CHAN_ITEM);
+		SetUp(me);
+	}
+	void SetUp(PlayerPawn me)
+	{
+		rolling = true;
+		heading = track = me.angle;
+		last = me.pos.xy;
+		run = (0, 0);
+		bob = me.ViewBob;
+		if (!(kind is "BZ_Mech")) me.ViewBob = 0;                                       // wheels don't walk
 	}
 	// out: left standing, or blown up under you, or gone because the next level begins
 	void Leave(int how)
@@ -216,9 +247,14 @@ class BZ_Ride : Inventory
 		let me = PlayerPawn(owner);
 		let was = GetDefaultByType(kind);
 		me.ViewHeight = eye;
+		me.player.viewheight = min(me.player.viewheight, eye);
 		me.JumpZ = high;
+		if (rolling) me.ViewBob = bob;
+		me.A_SetRoll(0);
+		me.A_SetPitch(0);
 		me.A_SetSize(size, -1, false);
 		me.A_StopSound(CHAN_7);
+		me.A_StopSound(CHAN_6);
 		me.TakeInventory(was.gun, 1);
 		Weapon back;
 		if (mine) back = Weapon(me.FindInventory(mine));
@@ -263,6 +299,7 @@ class BZ_Ride : Inventory
 		let p = me.player;
 		let was = GetDefaultByType(kind);
 		if (hull <= 0) { Leave(2); return; }
+		if (!rolling) SetUp(me);
 		bool press = p.cmd.buttons & BT_USE;
 		if (press && !held && level.time > since + 20 && !AtSwitch(owner)) { Leave(1); return; }
 		held = press;
@@ -271,15 +308,152 @@ class BZ_Ride : Inventory
 		if (gun && p.PendingWeapon != WP_NOCHANGE && p.PendingWeapon != gun) p.PendingWeapon = gun;
 		else if (gun && p.ReadyWeapon && p.ReadyWeapon != gun && p.PendingWeapon == WP_NOCHANGE) p.PendingWeapon = gun;
 
-		double v = me.vel.xy.Length();
-		if (kind is "BZ_Mech")
-		{
-			if (v > 2 && level.time % 18 == 0) { me.A_PlaySound(was.engine, CHAN_7); me.A_QuakeEx(0, 0, 1, 5, 0, 64); }
-		}
-		else if (level.time % 7 == 0) me.A_PlaySound(was.engine, CHAN_7, v > 3 ? 0.9 : 0.45, true);
+		if (kind is "BZ_Mech") Walk(me, was);
+		else Drive(me, was, gun);
+		kick *= 0.8;
+		if (abs(kick) < 0.1) kick = 0;
+		RunOver(me, was);
+	}
 
-		// what is in the way gets run over
-		if (v < 2) return;
+	// ---- Wheels and tracks: gas, brakes, and it doesn't stop dead or turn on the spot ----
+	void Drive(PlayerPawn me, readonly<BZ_Vehicle> was, Weapon gun)
+	{
+		let p = me.player;
+		bool bike = kind is "BZ_Bike";
+		bool ground = me.pos.z <= me.floorz + 1 || me.bOnMobj;
+		int gas = p.cmd.forwardmove > 0 ? 1 : p.cmd.forwardmove < 0 ? -1 : 0;
+		double side = clamp(p.cmd.yaw / 700., -1., 1.);                                 // 1: left
+		if (p.cmd.sidemove) side = p.cmd.sidemove > 0 ? -1 : 1;
+
+		// How far did it really get? Walls take the speed out of it.
+		vector2 moved = me.pos.xy - last;
+		double tried = run.Length(), got = moved.Length();
+		if (got > tried + 64) heading = track = me.angle;                               // through a teleporter
+		else if (tried > 2 && got < tried * 0.75)
+		{
+			if (tried > 9 && got < tried * 0.6)
+			{
+				me.A_PlaySound(tried > 16 ? "CARCRASH" : "CARSTE", CHAN_BODY);
+				me.A_QuakeEx(2, 2, 1, int(tried / 2), 0, 64);
+				if (bike) hull -= int(tried * 0.8);
+				kick = -tried * 0.3;
+			}
+			go *= got / tried;
+			if (bike && got < tried * 0.3) go = -go - tried * 0.12;                     // thrown back
+			run = moved;
+		}
+		last = me.pos.xy;
+
+		double before = go;
+		bool slide = bike && ground && before > 5 && (p.cmd.buttons & BT_ATTACK);
+		if (ground)
+		{
+			if (slide) go = max(go - 0.45, 0);
+			else if (gas > 0) go = min(go + (go < 0 ? was.brakes : was.power * (1.06 - go / was.topspeed)), was.topspeed);
+			else if (gas < 0) go = go > 0.5 ? max(go - was.brakes, 0) : max(go - was.power * 0.6, -was.topspeed * 0.22);
+			else { go *= was.coast; if (abs(go) < 0.3) go = 0; }
+			if (me.waterlevel > 1) go *= 0.9;
+		}
+		if (bike)
+		{
+			// It turns by leaning, and the lean takes a moment. Standing, you push it around with your feet.
+			double fast = min(abs(go) / 8, 1);
+			lean += (side * fast * (slide ? 9.5 : 7.5) - lean) * 0.17;
+			double turn = (1 - fast) * side * 3 + fast * lean / 7.5 * (slide ? 5.5 : 4.4 - go * 0.05);
+			heading += ground ? turn : turn * 0.3;
+			if (ground) run += (AngleToVector(heading, go) - run) * (slide ? 0.09 : 0.35);
+		}
+		else
+		{
+			// You aim the turret; the tracks follow.
+			heading += side * (p.cmd.sidemove ? 2.2 : 2.6);
+			track += clamp(deltaangle(track, heading), -2.4, 2.4);
+			if (ground) run = AngleToVector(track, go);
+			lean += (clamp(deltaangle(track, heading), -20., 20.) * abs(go) * 0.008 - lean) * 0.15;
+		}
+		heading = Normalize180(heading);
+		me.angle = heading;
+		me.vel = (run, me.vel.z);
+
+		dip += ((before - go) * (bike ? 2.2 : 3.5) - dip) * 0.2;                        // brakes push the nose down
+		me.A_SetPitch(clamp(dip - kick, -9., 9.));
+		me.A_SetRoll(-lean);
+		if (gun) gun.FOVScale = -1 - (bike ? 0.16 : 0.05) * max(go, 0) / was.topspeed;       // the world rushes by; minus: turning stays the same
+
+		if (ground && aloft && me.player.deltaviewheight < -1) { me.A_PlaySound(bike ? "BIKESK" : "CARSTE", CHAN_BODY); me.A_QuakeEx(1, 1, 2, 6, 0, 64); }
+		aloft = !ground;
+		Engine(me, was, bike, ground, gas, slide);
+	}
+
+	// One engine loop, faster and slower. The motorcycle goes through four gears.
+	void Engine(PlayerPawn me, readonly<BZ_Vehicle> was, bool bike, bool ground, int gas, bool slide)
+	{
+		double want, note, loud;
+		if (bike)
+		{
+			static const double TOPS[] = { 8, 15, 22, 30 };
+			double v = abs(go);
+			if (gear < 3 && v > TOPS[gear] * 0.97) { gear++; revs -= 0.12; }
+			else if (gear > 0 && v < TOPS[gear - 1] * 0.8) gear--;
+			want = v / TOPS[gear];
+			if (gas > 0) want = max(want, 0.35) + 0.08;
+			if (!ground && gas > 0 || slide && gas > 0) want = 1.15;                    // nothing holds it back
+			revs += (want - revs) * 0.22;
+			note = 0.5 + revs * 0.8;
+			loud = gas > 0 ? 0.85 : 0.5 + revs * 0.2;
+			if (slide || (ground && gas < 0 && go > 12)) me.A_PlaySound("BIKESK2", CHAN_6, 0.7, true);
+			else me.A_StopSound(CHAN_6);
+		}
+		else
+		{
+			want = max(abs(go) / was.topspeed, gas != 0 ? 0.4 : 0);
+			revs += (want - revs) * 0.1;
+			note = 0.8 + revs * 0.55;
+			loud = 0.55 + revs * 0.45;
+			if (abs(go) > 3 && level.time % 6 == 0) me.A_QuakeEx(0, 0, 1, 4, 0, 64);  // the tracks
+		}
+		me.A_PlaySound(was.engine, CHAN_7, loud, true);
+		me.A_SoundPitch(CHAN_7, note);
+		me.A_SoundVolume(CHAN_7, loud);
+	}
+
+	// ---- The walker: every step is heard and felt, and it can jump ----
+	void Walk(PlayerPawn me, readonly<BZ_Vehicle> was)
+	{
+		double v = me.vel.xy.Length();
+		bool ground = me.pos.z <= me.floorz + 1 || me.bOnMobj;
+		if (ground && v > 1.5)
+		{
+			stride += min(v, 14) * 0.85;
+			if (int(stride / 180) != steps)
+			{
+				steps = int(stride / 180);
+				me.A_PlaySound(was.engine, CHAN_7);
+				me.A_QuakeEx(0, 0, 2, 5, 0, 64);
+			}
+		}
+		double sway = ground ? min(v / 8, 1) : 0;
+		lean += (sin(stride) * 1.8 * sway - lean) * 0.4;
+		me.ViewHeight = was.eye - 7 * sway * abs(cos(stride));                          // lowest when a foot comes down
+		if (ground) me.player.viewheight += (me.ViewHeight - me.player.viewheight) * 0.5;
+		me.A_SetRoll(-lean);
+		me.A_SetPitch(clamp(-kick, -6., 6.));
+		if (!ground && !aloft && me.vel.z > 4) me.A_PlaySound("MECHJUMP", CHAN_6);
+		if (ground && aloft && me.player.deltaviewheight < -1)
+		{
+			me.A_PlaySound(was.engine, CHAN_7);
+			me.A_QuakeEx(1, 1, 4, 10, 0, 64);
+			me.A_Explode(80, 120, XF_NOTMISSILE, false, 60, 0, 0, "none", 'Stomp');      // on somebody's head
+		}
+		aloft = !ground;
+	}
+
+	// what is in the way gets run over
+	void RunOver(PlayerPawn me, readonly<BZ_Vehicle> was)
+	{
+		bool bike = kind is "BZ_Bike";
+		double v = me.vel.xy.Length();
+		if (v < (bike ? 6 : 2)) return;
 		vector2 to = me.vel.xy / v;
 		let near = BlockThingsIterator.Create(me, me.radius + 90);
 		while (near.Next())
@@ -289,8 +463,12 @@ class BZ_Ride : Inventory
 			vector2 d = mo.pos.xy - me.pos.xy;
 			if (d.Length() > me.radius + mo.radius + 14 + v || (d dot to) < 0 || abs(mo.pos.z - me.pos.z) > 60) continue;
 			if (mo.bBoss || mo.SpawnHealth() > 1500) { if (level.time % 10 == 0) mo.DamageMobj(me, me, was.ram / 10, 'Stomp'); continue; }
-			mo.DamageMobj(me, me, was.ram, mo.bIsMonster ? 'Explosive' : 'Stomp', DMG_THRUSTLESS);
-			if (mo && mo.bIsMonster && kind is "BZ_Bike") hull -= 8;
+			bool body = mo.bIsMonster;
+			mo.DamageMobj(me, me, was.ram, body ? 'Explosive' : 'Stomp', DMG_THRUSTLESS);
+			if (!body) continue;
+			go *= bike ? 0.9 : 0.97;                                                    // you feel each one
+			kick += bike ? 1.5 : 0.5;
+			if (bike) hull -= 5;
 		}
 	}
 }
@@ -310,6 +488,11 @@ class BZ_RideGun : Weapon
 		Inventory.MaxAmount 1;
 	}
 	int loaded;                 // the tic at which the big gun is loaded again
+	action void BZ_Kick(double up, double back)                                         // the vehicle feels its own gun
+	{
+		let ride = BZ_Ride(FindInventory("BZ_Ride"));
+		if (ride) { ride.kick += up; ride.go -= back; }
+	}
 	action void BZ_Shell(class<Actor> what, double side, double up)
 	{
 		A_AlertMonsters();
@@ -339,15 +522,15 @@ class BZ_TankGun : BZ_RideGun
 		Loop;
 	Fire:
 		TNT1 A 0 BZ_IfLoaded("Ready");
-		TNT1 A 0 { invoker.loaded = level.time + 40; A_PlaySound("TANKF", CHAN_WEAPON); BZ_Shell("BZ_TankShell", 0, 0); A_SetPitch(pitch - 4); A_QuakeEx(2, 2, 2, 6, 0, 64); }
+		TNT1 A 0 { invoker.loaded = level.time + 40; A_PlaySound("TANKF", CHAN_WEAPON); BZ_Shell("BZ_TankShell", 0, 0); BZ_Kick(6, 3); A_QuakeEx(2, 2, 2, 6, 0, 64); }
 		TNHD B 2 Bright;
-		TNHD C 1 Bright A_SetPitch(pitch + 2);
-		TNHD D 2 A_SetPitch(pitch + 2);
+		TNHD C 1 Bright;
+		TNHD D 2;
 		TNHD A 6;
 		TNHD A 0 A_PlaySound("TANKRE", CHAN_AUTO);
 		Goto Ready;
 	AltFire:
-		TNHD F 1 Bright { A_PlaySound("TANKMG", CHAN_WEAPON); BZ_Bullets(2, 18, 8); }
+		TNHD F 1 Bright { A_PlaySound("pb/mg42fir1", CHAN_WEAPON); BZ_Bullets(2, 18, 8); }
 		TNHD A 2;
 		TNHD A 0 A_ReFire;
 		Goto Ready;
@@ -371,48 +554,61 @@ class BZ_MechGun : BZ_RideGun
 		TNT1 A 0 A_Lower(200);
 		Loop;
 	Fire:
-		MEKH B 1 Bright { A_PlaySound("TANKMG", CHAN_WEAPON); BZ_Bullets(2.5, 14, 26); }
+		MEKH B 1 Bright { A_PlaySound("pb/mg42fir1", CHAN_WEAPON); BZ_Bullets(2.5, 14, 26); }
 		MEKH A 1;
-		MEKH B 1 Bright { A_PlaySound("TANKMG", CHAN_WEAPON); BZ_Bullets(2.5, 14, -26); }
+		MEKH B 1 Bright { A_PlaySound("pb/mg42fir1", CHAN_WEAPON); BZ_Bullets(2.5, 14, -26); }
 		MEKH A 1;
 		TNT1 A 0 A_ReFire;
 		Goto Ready;
 	AltFire:
 		TNT1 A 0 BZ_IfLoaded("Ready");
 		TNT1 A 0 { invoker.loaded = level.time + 50; }
-		MEKH C 4 Bright { A_PlaySound("MISLFIRE", CHAN_BODY); BZ_Shell("BdRocket", -30, 16); }
-		MEKH D 4 Bright { BZ_Shell("BdRocket", 30, 16); }
-		MEKH C 4 Bright { A_PlaySound("MISLFIRE", CHAN_BODY); BZ_Shell("BdRocket", -30, 16); }
-		MEKH D 4 Bright { BZ_Shell("BdRocket", 30, 16); }
+		MEKH C 4 Bright { A_PlaySound("MISLFIRE", CHAN_BODY); BZ_Shell("BdRocket", -30, 16); BZ_Kick(1.5, 0); }
+		MEKH D 4 Bright { BZ_Shell("BdRocket", 30, 16); BZ_Kick(1.5, 0); }
+		MEKH C 4 Bright { A_PlaySound("MISLFIRE", CHAN_BODY); BZ_Shell("BdRocket", -30, 16); BZ_Kick(1.5, 0); }
+		MEKH D 4 Bright { BZ_Shell("BdRocket", 30, 16); BZ_Kick(1.5, 0); }
 		Goto Ready;
 	Spawn:
 		TNT1 A -1;
 		Stop;
 	}
 }
-class BZ_BikeGun : BZ_RideGun
+class BZ_BikeGun : BZ_RideGun           // your hands on the bars
 {
 	Default { Tag "motorcycle"; Obituary "%o was run down by %k."; }
+	action void BZ_Bars()
+	{
+		A_WeaponReady(WRF_NOSWITCH | WRF_NOFIRE | WRF_NOBOB);
+		A_SetCrosshair(-1);                                                             // nothing to aim
+		let ride = BZ_Ride(FindInventory("BZ_Ride"));
+		let bars = player.FindPSprite(PSP_WEAPON);
+		if (!ride || !bars) return;
+		double tilt = abs(ride.lean);
+		int far = tilt > 5.5 ? 3 : tilt > 3 ? 2 : tilt > 1 ? 1 : 0;
+		bars.sprite = GetSpriteIndex(!far ? 'BKHU' : ride.lean > 0 ? 'BKHL' : 'BKHR');
+		bars.frame = max(far - 1, 0);
+		double tremble = 0.4 + ride.revs * 0.8;                                         // the engine under you
+		A_WeaponOffset(-ride.lean * 1.6 + frandom[BZRide](-tremble, tremble), 34 + clamp(ride.dip * 2, -3., 8.) + frandom[BZRide](-tremble, tremble));
+	}
 	States
 	{
 	Ready:
-		BKHL A 1 { A_WeaponReady(WRF_NOSWITCH); }
+		BKHU A 1 BZ_Bars();
 		Loop;
 	Select:
-		BKHL A 1 A_Raise(24);
+		BKHU A 1 A_Raise(24);
 		Loop;
 	Deselect:
 		TNT1 A 0 A_Lower(200);
 		Loop;
 	Fire:
-	AltFire:
-		BKHL B 1 Bright { A_PlaySound("TANKMG", CHAN_WEAPON); BZ_Bullets(3, 12, 0); }
-		BKHL C 2;
-		BKHL A 1;
-		TNT1 A 0 A_ReFire;
 		Goto Ready;
 	Spawn:
 		TNT1 A -1;
+		Stop;
+	Pictures:
+		BKHL ABC 0;
+		BKHR ABC 0;
 		Stop;
 	}
 }
@@ -466,7 +662,7 @@ class BZ_EnemyTank : Actor
 		TNK1 B 12 A_FaceTarget;
 		TNT1 A 0 A_Jump(110, "Shell");
 	Bullets:
-		TNK1 BBBBBBBB 4 { A_FaceTarget(); A_PlaySound("TANKMG", CHAN_WEAPON); A_CustomBulletAttack(5, 3, 1, 4, "HitPuff", 2500, CBAF_NORANDOM); }
+		TNK1 BBBBBBBB 4 { A_FaceTarget(); A_PlaySound("pb/mg42fir1", CHAN_WEAPON); A_CustomBulletAttack(5, 3, 1, 4, "HitPuff", 2500, CBAF_NORANDOM); }
 		Goto See;
 	Shell:
 		TNK1 B 14 { A_FaceTarget(); A_PlaySound("TANKRE", CHAN_ITEM); }

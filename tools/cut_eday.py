@@ -23,7 +23,8 @@ TANK, MECH, BIKE, ENEMY_TANK = 25001, 25002, 25003, 25004
 SWAP = {("MAP16", 848, 5024): ENEMY_TANK, ("MAP20", 2952, -11760): ENEMY_TANK, ("MAP20", 3504, -6448): ENEMY_TANK,
         ("MAP20", 3586, -17238): ENEMY_TANK, ("MAP20", -13536, -4808): TANK, ("MAP22", -9531, -427): TANK}
 # ... and on these there was nothing: level, x, y, angle, what
-ADD = [("MAP12", -2900, -1080, 180, BIKE), ("MAP15", -7050, -6000, 90, TANK), ("MAP21", -150, -2050, 90, MECH)]
+ADD = [("MAP12", -2900, -1080, 180, BIKE), ("MAP15", -7050, -6000, 90, TANK), ("MAP15", -7182, -6002, 90, BIKE),
+       ("MAP16", -7780, 4700, 90, BIKE), ("MAP21", -150, -2050, 90, MECH)]
 # The army on the last level: 80 marines who looked for somebody to shoot every tic, with bullets that felt their way in
 # steps of 2 units, 100 a tic. Half of the crowd at the start stays, thinks every other tic, and shoots thicker bullets.
 ARMY = {4304, 4105, 4106, 4107}
@@ -34,8 +35,8 @@ DROP = {9800, 9801, 9802, 9803, 9804, 9810, 9811, 9812, 9813, 9814, 9820, 9821, 
 # Subtitles for the 640x400 scripts: which of our scenes a class starts instead
 SCENES = {"edaytxt01": 1, "edaytxt02": 2, "edaytxt03": 3, "edaytxt04": 4, "edaytxt05": 5}
 # Pictures and sounds that our own code uses (mod/VEHICLES)
-OURS = {"TNK1", "TNK9", "TANK", "TNKZ", "TNHD", "MECH", "MEKH", "BIKP", "BKHL", "BKHU", "8762"}
-OUR_SOUNDS = {"tnkengs", "tankf", "tankre", "tankmg", "carste", "mechwlk", "bigplsm", "bike1a", "bike1b", "bike1c", "bikestrt", "misslfire", "mislfire", "edaytxt01", "edaytxt02"}
+OURS = {"TNK1", "TNK9", "TANK", "TNKZ", "TNHD", "MECH", "MEKH", "BIKP", "BKHL", "BKHR", "BKHU", "8762"}
+OUR_SOUNDS = {"tnkengs", "tankf", "tankre", "carste", "carcrash", "infrared", "mechwlk", "mechjump", "bike1", "bike1d", "bikesk", "bikesk2", "bikestrt", "mislfire"}
 PARTS = {"THINGS", "LINEDEFS", "SIDEDEFS", "VERTEXES", "SEGS", "SSECTORS", "NODES", "SECTORS", "REJECT", "BLOCKMAP",
          "BEHAVIOR", "SCRIPTS", "TEXTMAP", "ZNODES", "DIALOGUE", "ENDMAP"}
 
@@ -170,12 +171,14 @@ for n in files:
 lost = sorted(t for t in textures - set(doom) - {"-", ""} if "textures/" + t.lower() not in out)
 
 # ---- sounds ---------------------------------------------------------------------------------------------------------
-define, random = {}, {}
+define, random, how = {}, {}, []
 for n in sorted(top):
     if n.split(".")[0] != "sndinfo": continue
     for l in strip(text(n)).split("\n"):
         m = re.match(r'\s*\$random\s+"?([^\s"]+)"?\s*\{([^}]*)\}', l)
         if m: random[m[1].lower()] = (m[1], m[2].split()); continue
+        m = re.match(r'(?i)\s*\$(volume|limit|rolloff|attenuation)\s+(\S+)\s+(.*\S)', l)
+        if m: how.append((m[2].lower(), f"${m[1].lower()} {m[2]} {m[3]}")); continue
         m = re.match(r'\s*"?([\w/.-]+)"?\s*=?\s*"?([\w/.-]+)"?\s*$', l)
         if m: define[m[1].lower()] = (m[1], m[2])
 known = {m.lower() for n, r in bd_files.items() if "/" not in n and n.startswith("sndinfo") for m in re.findall(r'(?m)^\s*(?:\$random\s+)?"?([\w/.-]+)', strip(bd.read(r).decode("latin1")))}
@@ -197,8 +200,11 @@ while todo:
     if w in define or w.upper() in sound_files:
         name, lump = define.get(w, (w, w)); lump = base(lump)
         if lump in sound_files and lump not in bd_sounds:         # under a name of its own: the pack has another DSPISTOL
-            info.append(f"{name} ed_{lump.lower()}"); out[f"sounds/ed_{lump.lower()}"] = short(read(sound_files[lump]))
+            info.append(f"{name} sounds/ed_{lump.lower()}"); out[f"sounds/ed_{lump.lower()}"] = short(read(sound_files[lump]))
         elif lump in bd_sounds or lump in doom: info.append(f"{name} {lump}")
+names = {l.split()[0 if l[0] != "$" else 1].lower() for l in info}
+info += [l for n, l in how if n in names]                         # how loud and how far
+if OUR_SOUNDS - names: sys.exit(f"the pack has no sound for {OUR_SOUNDS - names}")
 def music(level):
     tune = level[1]; at = next((n for n in files if n.startswith("music/") and base(n) == tune), None)
     if not at: return tune, None
