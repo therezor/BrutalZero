@@ -6,6 +6,8 @@ The Zero's cores have 32 KB + 512 KB of cache. A 256x256 smoke puff is 64 KB and
 some 40 pixels wide, so most of what the renderer reads never reaches the screen.
 A TEXTURES lump scales the small art back up, so nothing changes size in the game.
 
+The display also gets the number of hand grenades, which BDLite only shows with the classic status bar.
+
 Usage: slim_bdlite.py bdlite.pk3 out.pk3      (needs Pillow and ffmpeg)
 """
 import concurrent.futures as cf, io, os, struct, subprocess, sys, zipfile
@@ -15,6 +17,11 @@ ImageFile.LOAD_TRUNCATED_IMAGES = True      # half of BDLite's PNGs have a wrong
 
 # folder -> longest side allowed. Monsters, weapons and items keep their full art.
 LIMIT = {"flares": 48, "smoke": 64, "sfx": 64, "flames": 64, "particles": 32, "gore": 96}
+
+GRENADES = b'''\t// hand grenades, small, over health and armor
+\tdrawimage "PGRNA0", 14, -46, centerbottom;
+\tdrawnumber 2, INDEXFONT_DOOM, untranslated, ammo(GrenadeAmmo), 32, -53;
+'''
 
 def grab(png):
     """The sprite offset ZDoom keeps in a grAb chunk."""
@@ -64,6 +71,8 @@ def to_wav(data):
 def main(src, dst):
     zin = zipfile.ZipFile(src); names = [n for n in zin.namelist() if not n.endswith("/")]
     files = {n: zin.read(n) for n in names}; textures, art, before, after = [], 0, 0, 0
+    at = files["SBARINFO"].index(b"\t//ammo")                 # in the full-screen display, which comes first
+    files["SBARINFO"] = files["SBARINFO"][:at] + GRENADES + files["SBARINFO"][at:]
     for n in names:
         parts = n.lower().split("/")
         if parts[0] != "sprites" or len(parts) < 3 or parts[1] not in LIMIT or files[n][:4] != b"\x89PNG": continue

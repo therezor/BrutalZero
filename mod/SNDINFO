@@ -1,8 +1,0 @@
-bz/pistol/fire     "sounds/bz/pistol.ogg"
-bz/mp40/fire       "sounds/bz/mp40.ogg"
-bz/railgun/fire    "sounds/bz/railgun.ogg"
-bz/launcher/fire   "sounds/bz/launcher.ogg"
-bz/launcher/open   "sounds/bz/open.ogg"
-bz/launcher/load   "sounds/bz/load.ogg"
-bz/launcher/close  "sounds/bz/close.ogg"
-$limit bz/mp40/fire 0

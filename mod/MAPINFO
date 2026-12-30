@@ -11,6 +11,7 @@ gameinfo
 	dimcolor = "00 00 00"
 	dimamount = 0.35
 	playerclasses = "BZ_Marine"
+	addeventhandlers = "BZ_LastGun"
 }
 
 // Three skills made for a thumb keyboard: soldiers shoot instantly, so they hurt less.
@@ -45,12 +46,14 @@ episode MAP01 { name = "Mars Base" }
 
 DoomEdNums
 {
-	// Each weapon on the map gets a second one beside it (WEAPONS).
-	82 = BZ_SSGSpot
+	// The map's own weapons give way to guns you do not have yet (ZSCRIPT).
+	82 = BZ_SsgSpot
 	2001 = BZ_ShotgunSpot
+	2002 = BZ_ChaingunSpot
 	2003 = BZ_RocketSpot
 	2004 = BZ_PlasmaSpot
-	2049 = BZ_ShellBoxSpot
+	2005 = BZ_SawSpot
+	2006 = BZ_BfgSpot
 	// Things of the full Brutal Doom that BDLite does not have.
 	5634 = none
 	8362 = none

@@ -328,10 +328,48 @@ index 55217d5..b6b4b2c 100644
  		VMCall(func, params, 1, nullptr, 0);
  	}
 diff --git a/src/g_game.cpp b/src/g_game.cpp
-index 73256be..4c490de 100644
+index 73256be..b8a17f3 100644
 --- a/src/g_game.cpp
 +++ b/src/g_game.cpp
-@@ -1061,8 +1061,14 @@ bool G_Responder (event_t *ev)
+@@ -142,6 +142,7 @@ EXTERN_CVAR (Float, con_midtime);
+ //
+ //==========================================================================
+ 
++CVAR (Bool, bz_easeturn, true, CVAR_ARCHIVE)
+ CUSTOM_CVAR (Int, displaynametags, 0, CVAR_ARCHIVE)
+ {
+ 	if (self < 0 || self > 3)
+@@ -621,16 +622,25 @@ void G_BuildTiccmd (ticcmd_t *cmd)
+ 	{
+ 		int tspeed = speed;
+ 
+-		if (turnheld < SLOWTURNTICS)
++		if (turnheld < SLOWTURNTICS && !bz_easeturn)
+ 			tspeed += 2;		// slow turn
+-		
++
++		int turn = *angleturn[tspeed];
++		if (bz_easeturn)
++		{
++			// A key is on or off. A tap makes a small correction, holding it builds up to full speed within a third
++			// of a second, and with the trigger down it stays slow enough to follow somebody.
++			double part = turnheld <= 3 ? 0.1 : MIN (1.0, 0.1 * (turnheld - 2));
++			if (Button_Attack.bDown) part = MIN (part, 0.45);
++			turn = int(turn * part);
++		}
+ 		if (Button_Right.bDown)
+ 		{
+-			G_AddViewAngle (*angleturn[tspeed]);
++			G_AddViewAngle (turn);
+ 		}
+ 		if (Button_Left.bDown)
+ 		{
+-			G_AddViewAngle (-*angleturn[tspeed]);
++			G_AddViewAngle (-turn);
+ 		}
+ 	}
+ 
+@@ -1061,8 +1071,14 @@ bool G_Responder (event_t *ev)
  // G_Ticker
  // Make ticcmd_ts for the players.
  //
@@ -346,7 +384,7 @@ index 73256be..4c490de 100644
  	int i;
  	gamestate_t	oldgamestate;
  
-@@ -2842,7 +2848,7 @@ void G_DoPlayDemo (void)
+@@ -2842,7 +2858,7 @@ void G_DoPlayDemo (void)
  	else
  	{
  		// don't spend a lot of time in loadlevel 
@@ -1235,6 +1273,52 @@ index da66d85..822d5fb 100644
  	if (GetDefaultByType(ti)->hasmodel)
  	{
  		FSpriteModelFrame smf;
+diff --git a/src/r_data/r_translate.cpp b/src/r_data/r_translate.cpp
+index f196d19..b786c3c 100644
+--- a/src/r_data/r_translate.cpp
++++ b/src/r_data/r_translate.cpp
+@@ -60,24 +60,25 @@
+ TAutoGrowArray<FRemapTablePtr, FRemapTable *> translationtables[NUM_TRANSLATION_TABLES];
+ 
+ 
++// Brighter than the original, which is nearly black on a dark level.
+ const uint8_t IcePalette[16][3] =
+ {
+-	{  10,  8, 18 },
+-	{  15, 15, 26 },
+-	{  20, 16, 36 },
+-	{  30, 26, 46 },
+-	{  40, 36, 57 },
+-	{  50, 46, 67 },
+-	{  59, 57, 78 },
+-	{  69, 67, 88 },
+-	{  79, 77, 99 },
+-	{  89, 87,109 },
+-	{  99, 97,120 },
+-	{ 109,107,130 },
+-	{ 118,118,141 },
+-	{ 128,128,151 },
+-	{ 138,138,162 },
+-	{ 148,148,172 }
++	{  24, 40, 84 },
++	{  38, 54, 95 },
++	{  51, 67,107 },
++	{  65, 81,118 },
++	{  79, 94,130 },
++	{  93,108,141 },
++	{ 106,122,152 },
++	{ 120,135,164 },
++	{ 134,149,175 },
++	{ 148,162,187 },
++	{ 161,176,198 },
++	{ 175,190,209 },
++	{ 189,203,221 },
++	{ 203,217,232 },
++	{ 216,230,244 },
++	{ 230,244,255 }
+ };
+ 
+ static bool IndexOutOfRange(const int color)
 diff --git a/src/scripting/thingdef_data.cpp b/src/scripting/thingdef_data.cpp
 index 8157e59..e277770 100644
 --- a/src/scripting/thingdef_data.cpp

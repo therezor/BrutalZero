@@ -46,11 +46,42 @@ su t-map12 -c "head -c 108800 /dev/zero > ~/panel; echo 'wait 60; closemenu; map
 seen=$(grep -v blank /tmp/seen | tr '\n' ' '); grep -aq "video driver evdev" /tmp/panel.log || no "SDL took a display: $(grep -a 'video driver' /tmp/panel.log)"
 case "$seen" in "start-up game "*"level-loading game "*moving*) ok "the panel shows: $seen";; *) no "the panel shows: $seen";; esac
 su t-map11 -c "echo 'wait 60; printinv; quit' > ~/i.cfg; SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +map map11 +exec ~/i.cfg" > /tmp/inv.log 2>&1
-grep -q "BZ_Pistol #" /tmp/inv.log && ! grep -q "BdRifle #" /tmp/inv.log && ok "a new game starts with the pistol" || no "wrong first weapon: $(grep '#' /tmp/inv.log | tr -d '\n')"
-echo 'god; give BZ_MP40; give BZ_GrenadeLauncher; give BZ_Railgun; give FlakCannon; give PlasmaAmmo 200; give FlakAmmo 10; wait 5; use BZ_MP40; wait 30; +attack; wait 40; -attack; wait 10; use BZ_GrenadeLauncher; wait 30; +attack; wait 20; -attack; wait 60; use BZ_Railgun; wait 30; +attack; wait 20; -attack; wait 40; use FlakCannon; wait 30; +attack; wait 10; -attack; wait 60; printinv; quit' > /tmp/guns.cfg
-su t-map14 -c "SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +map map14 +exec /tmp/guns.cfg" > /tmp/guns.log 2>&1
-left() { sed -n "s/^ *$1 #[0-9]* (\([0-9]*\)\/.*/\1/p" /tmp/guns.log | tail -1; }    # from the inventory it prints
-shots="MP40 $(left BZ_MP40Loaded) of 32, launcher $(left RocketAmmo) of 4, railgun $(left PlasmaAmmo) of 240, flak $(left FlakAmmo) of 15"
-[ "$(left BZ_MP40Loaded)" -lt 32 ] && [ "$(left RocketAmmo)" -lt 4 ] && [ "$(left PlasmaAmmo)" -lt 240 ] && [ "$(left FlakAmmo)" -lt 15 ] && ok "the new weapons fire: $shots" || no "new weapons: $shots"
+others=$(grep -oE "^ *(BZ_[A-Za-z0-9]+|Bd[A-Za-z0-9]*(gun|Gun|Rifle|BFG|Launcher|Chainsaw)) #" /tmp/inv.log | grep -vE "BZ_Pistol(Loaded)? #" | tr -d '\n')
+grep -q "BZ_Pistol #" /tmp/inv.log && [ -z "$others" ] && ok "a new game starts with the pistol and no other gun" || no "wrong first weapon: $others $(grep '#' /tmp/inv.log | tr -d '\n')"
+
+# Every gun of the table: draw it, hold the trigger for two seconds, and see that ammunition went.
+useradd -m t-guns; ALL=$(sed -n 's/^ dict(id="\([A-Za-z0-9]*\)".*/\1/p' /tools/gun_table.py)
+fire() {
+    local h=/home/t-guns/$1; mkdir -p "$h"
+    echo "god; notarget; give BZ_$1; give RifleAmmo 100; give Shell 30; give RocketAmmo 20; give PlasmaAmmo 200; wait 3; use BZ_$1; wait 40; printinv; echo AFTER; +attack; wait 70; -attack; wait 5; printinv; quit" > "$h/fire.cfg"; chown -R t-guns "$h"
+    su t-guns -c "HOME=$h SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +map map14 +exec $h/fire.cfg" > "/tmp/gun.$1.log" 2>&1
+}
+n=0; for g in $ALL; do fire "$g" & n=$((n + 1)); [ $((n % 9)) = 0 ] && wait; done; wait
+fired=0 dry=
+for g in $ALL; do
+    used=$(perl -ne '$k = 1 if /^AFTER/; $s[$k // 0] += $1 if /^\s*(?:RifleAmmo|Shell|RocketAmmo|PlasmaAmmo|BZ_\w+Loaded) #\d+ \((\d+)\//; $have = 1 if /^\s*BZ_'"$g"' #/; END { print $have ? $s[0] - $s[1] : "none" }' "/tmp/gun.$g.log")
+    if [ "$used" != none ] && { [ "$g" = Chainsaw ] || [ "$used" -gt 0 ]; }; then fired=$((fired + 1)); else dry="$dry $g($used)"; fi
+done
+[ "$fired" = 26 ] && ok "all $fired guns draw and fire" || no "$fired guns fire, not:$dry"
+# The keys: every one does something the game knows, and swapping guns, throwing a grenade and turning work.
+useradd -m t-keys
+sed -n '/^\[Doom.Bindings\]/,/^\[Doom.Automap/s/^[^=]*=\(.*\)/\1/p' /usr/share/brutalzero/brutalzero.ini | sort -u | grep -vE "^(pause|toggleconsole|menu_save|menu_load)$" | while read -r c; do case $c in +*) printf '%s; wait 2; -%s; wait 2; ' "$c" "${c#+}";; *) printf '%s; wait 2; ' "$c";; esac; done > /tmp/all.keys
+echo "god; notarget; give BZ_Rifle; give BZ_Shotgun; wait 3; use BZ_Rifle; wait 40; use BZ_Shotgun; wait 40; netevent lastgun; wait 40; +attack; wait 12; -attack; wait 20; +zoom; wait 3; -zoom; wait 60; printinv; currentpos; +right; wait 3; -right; wait 3; currentpos; +right; wait 20; -right; wait 3; currentpos; $(cat /tmp/all.keys) wait 5; quit" > /home/t-keys/k.cfg
+su t-keys -c "SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +map map11 +exec ~/k.cfg" > /tmp/keys.log 2>&1
+has() { sed -n "s/^ *$1 #[0-9]* (\([0-9]*\)\/.*/\1/p" /tmp/keys.log | tail -1; }
+[ "$(has BZ_RifleLoaded)" -lt 30 ] && [ "$(has BZ_ShotgunLoaded)" = 8 ] && ok "last gun: back from the shotgun to the rifle" || no "last gun: rifle $(has BZ_RifleLoaded) of 30, shotgun $(has BZ_ShotgunLoaded) of 8"
+[ "$(has GrenadeAmmo)" = 2 ] && ok "a grenade is thrown" || no "grenades: $(has GrenadeAmmo) of 3"
+grep -aqi "unknown command" /tmp/keys.log && no "a key does nothing: $(grep -ai 'unknown command' /tmp/keys.log | sort -u | tr '\n' ' ')" || ok "all keys do something"
+turns=$(perl -ne 'push @a, $1 if /angle: ([\d.]+)/; END { printf "%.1f %.0f", map { my $d = $a[$_] - $a[$_ + 1]; $d < 0 ? $d + 360 : $d } 0, 1 }' /tmp/keys.log)
+perl -e 'exit !($ARGV[0] > 1 && $ARGV[0] < 3.5 && $ARGV[1] > 75 && $ARGV[1] < 125)' $turns && ok "turning: a tap ${turns% *} degrees, held 20 tics ${turns#* }" || no "turning: tap and hold $turns degrees"
+# Settings of 0.2.2, with one key changed by their owner
+useradd -m t-old; o=/home/t-old/.local/share/brutalzero; mkdir -p $o
+printf '%s\n' "[GlobalSettings]" "snd_musicvolume=0.1" "" "[Doom.Bindings]" F=+forward M=+jump K=crouch S=menu_save L=menu_load R=+reload "" "[Doom.AutomapBindings]" F=am_togglefollow C=am_clearmarks "" > $o/brutalzero.ini; chown -R t-old /home/t-old
+for i in 1 2; do su t-old -c "echo 'wait 10; quit' > ~/q.cfg; SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +menu_main +exec ~/q.cfg" > /tmp/old.log 2>&1; [ $i = 1 ] && sed -i 's/^M=+altattack/M=+jump/' $o/brutalzero.ini; done
+lost=
+for w in "M=+jump" "K=crouch" "L=netevent lastgun" "B=+zoom" "9=menu_save" "R=+reload"; do grep -qxF "$w" $o/brutalzero.ini || lost="$lost [$w]"; done
+grep -qE "^(S=menu_save|F=am_togglefollow|C=am_clearmarks)$" $o/brutalzero.ini && lost="$lost [an old key stayed]"
+grep -q "^snd_musicvolume=0\.1000" $o/brutalzero.ini || lost="$lost [music volume]"    # written back as 0.10000000149
+[ -z "$lost" ] && ok "older settings get the new keys once, and keep what their owner changed" || no "older settings: $lost"
 apt-get remove -y -qq brutalzero > /dev/null 2>&1; [ -e /usr/lib/brutalzero ] || [ -e $d ] && no "files left after removal" || ok "removes cleanly"
 exit $bad

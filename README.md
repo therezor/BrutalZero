@@ -16,37 +16,56 @@ Starter Pack, made to run at 30 fps or more on the M5Stack CardputerZero and to 
 
 ## Controls
 
-| Action | Key | Action | Key |
+The left thumb moves, the right thumb does the rest from the keys around Space.
+
+| Left thumb | Key | Right thumb | Key |
 |---|---|---|---|
 | Forward, back | **F / X** | Fire | **Space** |
-| Turn | **Z / C** | Use, open doors | **E** or **Enter** |
-| Strafe | **D / G** | Reload | **R** |
-| Weapon | **1** to **7** | Previous, next weapon | **Q / T** or **, / .** |
-| Turn around | **Backspace** | Second fire | **V** |
-| Map | **Tab** | Save, load | **S / L** |
-| Menu | **Esc** | Pause | **P** |
+| Turn | **Z / C** | Kick | **M** |
+| Strafe | **D / G** | Reload | **N** |
+| Guns, by kind | **1** to **7** | Throw a grenade | **B** |
+| Map | **Tab** | Open, use | **Enter** |
+| Menu | **Esc** | Back to the last gun | **L** |
+| | | Next, previous gun | **K / J** |
+| | | Turn around | **Backspace** |
+| | | Jump, pause | **H, P** |
+| | | Save, load | **9, 0** |
 
-You always run, and the game aims up and down for you. F, X, Z, C and Space also work in the menus.
-The Fn arrows move and strafe. Easy and Normal cut the damage you take to 40 % and 70 %.
+E, R, V and Q / T still open, reload, kick and change guns, for the left thumb.
+
+- **Turning**: a tap turns 2 degrees, to aim at somebody far away. Holding the key builds up to full speed in a third of
+  a second, and stays slower while you fire. `bz_easeturn 0` in the console brings back Doom's own two speeds.
+- You always run, and the game aims up and down for you.
+- With the map open you can walk on. **L / K** zoom it.
+- F, X, Z, C and Space also work in the menus. The Fn arrows move and strafe.
+- Easy and Normal cut the damage you take to 40 % and 70 %.
 
 ## Weapons
 
-You start with a pistol. The rifle comes from the soldiers who carry it: about one in three drops it. Four more
-were added to BDLite's own. Each lies beside a weapon of the map and shares its key and ammunition: press the
-number again to switch between the two.
+All 26 guns look and sound like [Project Brutality](https://github.com/pa1nki113r/Project_Brutality), so they are one
+set. How they shoot is written for this game (`tools/gun_table.py`), with BDLite's enemies and ammunition.
 
-| Key | Weapon | What it is for |
+| Key | Guns | Ammunition |
 |---|---|---|
-| **2** | Pistol | What you start with. Exact, fifteen shots, rifle bullets |
-| **2** | MP40 | Next to every shotgun. Faster than the rifle, less exact |
-| **5** | Grenade launcher | Next to the rocket launcher. Lobs over cover, bursts on contact |
-| **6** | Railgun | Next to the plasma gun. Goes through everyone in line, ten cells a shot |
-| **7** | Flak cannon | Next to the super shotgun, cartridges next to shell boxes. BDLite has it but never hands it out |
+| **1** | Chainsaw | |
+| **2** | Pistol, revolver, Desert Eagle, submachine gun, MP40 | Bullets |
+| **3** | Shotgun, auto shotgun, super shotgun, quad shotgun | Shells |
+| **4** | Assault rifle, carbine, light machine gun, MG42, minigun, nailgun | Bullets |
+| **5** | Rocket launcher, grenade launcher | Rockets |
+| **6** | Plasma rifle, M2 plasma rifle, freezer, railgun | Cells |
+| **7** | BFG 9000, flamethrower, demon rifle, Unmaker | Cells |
+
+You start with the pistol. Press a number again for the next gun on that key.
+
+- Where a map has a weapon you find a gun you don't own yet (`mod/ZSCRIPT`). Los Angeles hands out all of them.
+- Soldiers drop assault rifles and the castle's guards MP40s, about one in three. One in nine drops a hand grenade.
+  You start with three and can carry six.
+- The freezer turns people to ice that shatters. The railgun goes through everyone in line.
 
 ## Install
 
 ```sh
-sudo apt install ./brutalzero_0.2.2_arm64.deb
+sudo apt install ./brutalzero_0.3.0_arm64.deb
 ```
 
 Saves and settings are in `~/.local/share/brutalzero`. Two files there change the game:
@@ -112,11 +131,12 @@ Each line is the tic, logic ms, drawing ms and the effects scale (1 is everythin
 ## Build
 
 `./build.sh` needs Docker and writes `build/brutalzero_<version>_arm64.deb`. `./build.sh package` reuses the engine.
-`./test.sh` installs the package in a clean Debian box, starts every level, and reads back what the panel shows from
-start-up through the menu into a new game.
+`./test.sh` installs the package in a clean Debian box, starts every level, fires every gun, and reads back what the
+panel shows from start-up through the menu into a new game.
 
-The repository holds no game data. The build downloads BDLite, the level pack and Freedoom, checks them against known
-checksums and makes the package from them.
+The repository holds no game data. The build downloads BDLite, the level pack, Freedoom and the guns' files from one
+fixed commit of Project Brutality, checks them, and makes the package from them. To add a gun, add an entry to
+`tools/gun_table.py`: its animations are one line each.
 
 ## The Gh0st SDK
 
@@ -127,6 +147,6 @@ library. `gh0st-app-check` from the SDK is run before a release.
 
 ## Licences
 
-For your own device only. BDLite, Brutal Doom and the Hell on Earth Starter Pack (by Sergeant Mark IV) have no licence
-that allows passing them on, so don't publish the package or put it in a store. LZDoom is GPL-3.0
+For your own device only. BDLite, Brutal Doom, Project Brutality and the Hell on Earth Starter Pack (by Sergeant Mark IV)
+have no licence that allows passing them on, so don't publish the package or put it in a store. LZDoom is GPL-3.0
 (`engine/brutalzero.patch` holds the changes) and Freedoom is BSD-3-Clause.

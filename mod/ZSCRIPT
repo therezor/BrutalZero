@@ -1,0 +1,63 @@
+version "3.7"
+
+// Where the guns lie. MAPINFO puts these in the place of the map's own weapons. Each hands out the first gun of its list
+// that you do not have yet and that does not lie on this level already, so all of them turn up over an episode.
+// What enemies drop is not decided here.
+class BZ_GunSpot : Actor
+{
+	string guns;
+	property Guns: guns;
+	Default { Radius 1; Height 1; +NOBLOCKMAP +NOSECTOR +NOGRAVITY }
+
+	bool Known(class<Inventory> gun)
+	{
+		for (int i = 0; i < MAXPLAYERS; i++)
+			if (playeringame[i] && players[i].mo && players[i].mo.FindInventory(gun)) return true;
+		let all = ThinkerIterator.Create(gun);
+		Inventory one;
+		while (one = Inventory(all.Next())) if (!one.owner) return true;
+		return false;
+	}
+	override void PostBeginPlay()
+	{
+		Super.PostBeginPlay();
+		if (level.mapname ~== "MAP32" && !(self is "BZ_BfgSpot")) guns = "Mp40,Mg42," .. guns;     // the castle
+		Array<string> list;
+		guns.Split(list, ",");
+		int pick = 0;
+		while (pick < list.Size() && Known("BZ_" .. list[pick])) pick++;
+		if (pick == list.Size()) pick = random[BZSpot](0, list.Size() - 1);                         // ammunition, then
+		Spawn("BZ_" .. list[pick], pos, ALLOW_REPLACE);
+		Destroy();
+	}
+}
+class BZ_ShotgunSpot : BZ_GunSpot { Default { BZ_GunSpot.Guns "Shotgun,Smg,Carbine,Revolver,AutoShotgun,Deagle,Mp40"; } }
+class BZ_SsgSpot     : BZ_GunSpot { Default { BZ_GunSpot.Guns "SuperShotgun,QuadShotgun,AutoShotgun,Unmaker"; } }
+class BZ_ChaingunSpot: BZ_GunSpot { Default { BZ_GunSpot.Guns "Minigun,Lmg,Nailgun,Mg42,Carbine"; } }
+class BZ_RocketSpot  : BZ_GunSpot { Default { BZ_GunSpot.Guns "RocketLauncher,GrenadeLauncher,Flamer,DemonTech,M2Plasma"; } }
+class BZ_PlasmaSpot  : BZ_GunSpot { Default { BZ_GunSpot.Guns "Plasma,Railgun,Freezer,M2Plasma,DemonTech"; } }
+class BZ_BfgSpot     : BZ_GunSpot { Default { BZ_GunSpot.Guns "Bfg,Unmaker"; } }
+class BZ_SawSpot     : BZ_GunSpot { Default { BZ_GunSpot.Guns "Chainsaw,Flamer"; } }
+
+// The key L: back to the gun you had before this one, or on to the next if you no longer have it or it is empty.
+class BZ_LastGun : StaticEventHandler
+{
+	class<Weapon> now, before;
+	override void WorldTick()
+	{
+		let gun = players[consoleplayer].ReadyWeapon;
+		if (!gun || gun.GetClass() == now) return;
+		before = now;
+		now = gun.GetClass();
+	}
+	override void NetworkProcess(ConsoleEvent e)
+	{
+		if (e.name != "lastgun") return;
+		PlayerInfo p = players[e.player];
+		if (!p.mo || p.health <= 0 || !p.ReadyWeapon) return;
+		Weapon gun;
+		if (before) gun = Weapon(p.mo.FindInventory(before));
+		if (!gun || !gun.CheckAmmo(Weapon.EitherFire, false)) gun = p.mo.PickNextWeapon();
+		if (gun && gun != p.ReadyWeapon) p.PendingWeapon = gun;
+	}
+}

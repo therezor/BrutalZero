@@ -8,6 +8,6 @@ Maintainer: BrutalZero <brutalzero@localhost>
 Depends: libasound2t64, libgcc-s1, libsdl2-2.0-0 (>= 2.0.18), libopenal1, libsndfile1, libmpg123-0t64, libjpeg62-turbo, libbz2-1.0, zlib1g, libstdc++6, libgomp1, libc6 (>= 2.38)
 Description: Brutal Doom for the CardputerZero
  BDLite on a tuned LZDoom, with fifteen levels of the Hell on Earth
- Starter Pack: Los Angeles, Castle Wolfenstein and a Mars base. You fight
- soldiers more than demons. For personal use: the mod and the levels are
- not licensed for a store.
+ Starter Pack (Los Angeles, Castle Wolfenstein and a Mars base) and 26
+ guns from Project Brutality. You fight soldiers more than demons. For
+ personal use: the mods and the levels are not licensed for a store.

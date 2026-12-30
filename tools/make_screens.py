@@ -62,10 +62,11 @@ def main(pack, iwad, mod, out):
     for y in range(H): mask.paste(min(225, max(0, (y - 56) * 6)), (0, y, W, y + 1))
     img.paste(shade, (0, 0), mask)
     text(img, font, "Brutal Doom", 16, 3, red, dark); text(img, font, "Hell on Earth", 46, 1, sand, (214, 130, 60))
-    keys = [("F X", "Move"), ("Z C", "Turn"), ("D G", "Step aside"), ("Space", "Fire"), ("V", "Second fire"), ("E", "Open, use"), ("R", "Reload"), ("Q T", "Next weapon")]
+    keys = [("F X", "Move"), ("Z C", "Turn"), ("D G", "Step aside"), ("1 - 7", "Guns"), ("Enter", "Open"),
+            ("Space", "Fire"), ("M", "Kick"), ("N", "Reload"), ("B", "Grenade"), ("L", "Last gun")]
     plain = ImageFont.load_default_imagefont(); d = ImageDraw.Draw(img); d.fontmode = "1"
     for i, (k, what) in enumerate(keys):
-        x, y = (26, 168)[i // 4], 78 + 15 * (i % 4)
+        x, y = (26, 178)[i // 5], 74 + 13 * (i % 5)
         d.text((x, y), k, (255, 150, 60), plain); d.text((x + 42, y), what, (240, 236, 228), plain)
     text(img, font, "Loading", 145, 1, sand, (214, 130, 60))
     img.save(f"{out}/loading.png")

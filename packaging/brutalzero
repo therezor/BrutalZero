@@ -13,7 +13,14 @@ if [ -c "$FB" ] && [ "$(cat "/sys/class/graphics/$(basename "$(readlink -f "$FB"
 fi
 
 mkdir -p "$HOMEDIR/saves"
-[ -f "$HOMEDIR/brutalzero.ini" ] || cp "$DATA/brutalzero.ini" "$HOMEDIR/brutalzero.ini"
+INI="$HOMEDIR/brutalzero.ini"
+[ -f "$INI" ] || { cp "$DATA/brutalzero.ini" "$INI"; : > "$HOMEDIR/.keys2"; }
+# 0.3.0 put the actions under the right thumb. Older settings get those keys once; a key you changed yourself stays.
+if [ ! -f "$HOMEDIR/.keys2" ]; then
+    if awk -f "$DATA/new_keys.awk" "$DATA/brutalzero.ini" "$INI" > "$INI.new" && [ -s "$INI.new" ]; then
+        cp "$INI" "$INI.old"; mv "$INI.new" "$INI"; : > "$HOMEDIR/.keys2"
+    else rm -f "$INI.new"; fi
+fi
 
 # Your own Doom 2 data wins over the free Freedoom data.
 IWAD="$DATA/freedoom2.wad"
@@ -30,7 +37,7 @@ cd "$HOMEDIR"
 export BZLOADPIC="$DATA/loading.565"        # shown with a moving bar until the menu is up
 
 # Frame-time log, for tuning: BZLOG=/tmp/frames.txt brutalzero
-exec "$LIB/lzdoom" -iwad "$IWAD" -config "$HOMEDIR/brutalzero.ini" -savedir "$HOMEDIR/saves" \
+exec "$LIB/lzdoom" -iwad "$IWAD" -config "$INI" -savedir "$HOMEDIR/saves" \
     -noautoload -nostartup -width 320 -height 170 \
     -file "$DATA/maps.wad" "$DATA/art.wad" "$MOD" "$DATA/brutalzero.pk3" \
     +sv_nofreelook 1 "$@"

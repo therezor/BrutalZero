@@ -1,4 +1,4 @@
-// BrutalZero add-on for BDLite 1.2: more soldiers, lighter effects, five more weapons.
+// BrutalZero add-on for BDLite 1.2: more soldiers, lighter effects, Project Brutality's guns.
 #include "WEAPONS"
 
 // ---- Soldiers instead of demons ------------------------------------------
@@ -27,7 +27,7 @@ actor BZ_Pain : RandomSpawner replaces PainElemental
 { DropItem "BdCommando" 255 1 }
 // BDLite turns these soldiers into corpses. Bring them back alive.
 actor BZ_SS : RandomSpawner replaces WolfensteinSS
-{ DropItem "BdZombieMan" 255 3 DropItem "BdShotgunGuy" 255 1 }
+{ DropItem "BZ_Guard" 255 3 DropItem "BdShotgunGuy" 255 1 }
 
 // ---- Lighter smoke --------------------------------------------------------
 // Smoke is large, see-through and lasts about 2 s, so it stacks up fast.
