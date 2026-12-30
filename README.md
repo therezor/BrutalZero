@@ -1,20 +1,27 @@
 # Brutal Doom for the CardputerZero
 
-[BDLite](https://github.com/davidxn/BDLite) 1.2 on a tuned LZDoom 3.88b, with fifteen levels of the Hell on Earth
-Starter Pack, made to run at 30 fps or more on the M5Stack CardputerZero and to be readable on its 320x170 screen.
+[BDLite](https://github.com/davidxn/BDLite) 1.2 on a tuned LZDoom 3.88b, with the story of Extermination Day by
+Sergeant Mark IV, made to run at 30 fps or more on the M5Stack CardputerZero and to be readable on its 320x170 screen.
 
 | Episode | Levels | Setting |
 |---|---|---|
-| **Los Angeles** | 6 | Streets, offices, a depot and a subway in a burning city |
+| **Extermination Day** | 8 | An air base in the desert, blocked roads, Los Angeles by night, the underground, the gate of Hell |
+| **How it began: Mars** | 7 | Hangar, laboratories, a power plant |
 | **Castle Wolfenstein** | 1 | Stone rooms, human enemies only |
-| **Mars Base** | 8 | Hangar, laboratories, a power plant |
 
-- **More people than monsters.** Demons become BDLite soldiers in about six of seven cases (`mod/DECORATE`).
-- **Tight levels.** Each level was measured on the device; the ones with long open streets were left out.
+- **A story you walk forward through.** Levels with three keys and long ways back were left out. Marines and their
+  captain talk to you in subtitles, each level opens with your task, and an arrow points to the next key, boss or way out,
+  through teleporters too (`mod/STORY`; `bz_arrow 0` hides it).
+- **Vehicles.** Press **E** or **Enter** next to a tank, a walker or a motorcycle to get in or out. The walking keys drive,
+  **Space** and **N** shoot, and people in front get run over. The enemy has tanks as well (`mod/VEHICLES`).
+- **More people than monsters.** Nine out of ten enemies are soldiers: most demons become BDLite's (`mod/DECORATE`).
+- **Measured levels.** Each was looked at from 50 places on the device; the ones under 30 fps were left out.
 - **Easy to see.** Living enemies are drawn brighter than the room (`r_monsterlight`), haze hides the far end of a
   street, and enemies further than 900 units away neither notice you nor shoot (`bz_sight`).
 - **No empty starts.** Where the start of a level is deserted, groups of its own far-away soldiers are posted on the
-  ground around it (`bz_company`). Nobody appears behind you later.
+  ground around it (`bz_company`).
+- **Nobody appears behind you.** The pack keeps soldiers in hidden rooms and teleports them in once you have a key. They
+  stand on the level from the start instead (`tools/hidden_rooms.py`).
 
 ## Controls
 
@@ -60,7 +67,7 @@ set. How they shoot is written for this game (`tools/gun_table.py`), with BDLite
 
 You start with the pistol. Press a number again for the next gun on that key.
 
-- Where a map has a weapon you find a gun you don't own yet (`mod/ZSCRIPT`). Los Angeles hands out all of them.
+- Where a map has a weapon you find a gun you don't own yet (`mod/ZSCRIPT`).
 - Soldiers drop assault rifles and the castle's guards MP40s, about one in three. One in nine drops a hand grenade.
   You start with three and can carry six.
 - The freezer turns people to ice that shatters. The railgun goes through everyone in line.
@@ -68,7 +75,7 @@ You start with the pistol. Press a number again for the next gun on that key.
 ## Install
 
 ```sh
-sudo apt install ./brutalzero_0.3.2_arm64.deb
+sudo apt install ./brutalzero_0.4.0_arm64.deb
 ```
 
 Saves and settings are in `~/.local/share/brutalzero`. Two files there change the game:
@@ -78,10 +85,11 @@ Saves and settings are in `~/.local/share/brutalzero`. Two files there change th
 
 ## Loading
 
-| On the device | 0.1.0 | 0.2.2 |
+| On the device | 0.1.0 | 0.4.0 |
 |---|---|---|
-| Start to menu | 6.6 s, black screen | 4 to 5 s, keys and a moving bar |
-| Loading a level | 6 to 24 s | 1.1 to 1.8 s |
+| Start to menu | 6.6 s, black screen | 5 to 6 s, keys and a moving bar |
+| First level after the start | 6 to 24 s | 2 to 5 s |
+| Every level after that | 6 to 24 s | 0.5 to 2 s |
 
 A picture with the keys and a moving bar fills the wait, and each level loads behind its name and a bar.
 
@@ -115,8 +123,14 @@ The game draws one frame per game tic, 35 a second, when the Zero keeps up. What
 - **Less overhead per sprite and script call** (engine): no model search, no needless angles, no debug clock.
 - **Drifting blood** (mod and engine): specks of blood in the air no longer look for walls and people, there are 500
   at most, and in a heavy fight the ones that would not be drawn are left out before any work is done on them.
-- **Cheaper effects** (mod): burning barrels smoke only when seen, tracers check for walls 16 to 64 times a tic
-  instead of 128, and there is less smoke and airborne blood. Gibs leave half the trails.
+- **No freezing in a big fight** (engine): when tics cost too much, LZDoom ran up to 17 of them before the next picture,
+  which made that one later still. The last level's battle fell to 2 pictures a second. It now runs a little slower instead.
+- **Litter is swept** (`BZ_Broom` in `mod/ZSCRIPT`): the oldest spent cases, bullet holes and puddles go first, and two
+  armies far away fire a quarter of their bullets.
+- **Cheaper effects** (mod): burning barrels smoke only when seen, tracers check for walls 10 to 18 times a tic
+  instead of 30 to 70, and there is less smoke and airborne blood. Gibs leave half the trails.
+- **A pack cut to size** (`tools/cut_eday.py`): 520 of Extermination Day's 1676 kinds of things, 63 of 185 MB. Its cars and
+  lamp posts are 3D models, which this renderer doesn't draw, so the build makes flat pictures of them from 16 sides.
 - **Smaller art and sound** (`tools/slim_bdlite.py`): effect sprites at 64 pixels or less, sound at 22 kHz mono.
 - **Profile-guided build** for the Cortex-A53, and four drawing threads.
 
@@ -137,7 +151,10 @@ Each line is the tic, logic ms, drawing ms and the effects scale (1 is everythin
 `./test.sh` installs the package in a clean Debian box, starts every level, fires every gun, and reads back what the
 panel shows from start-up through the menu into a new game.
 
-The repository holds no game data. The build downloads BDLite, the level pack, Freedoom and the guns' files from one
+Extermination Day is the one file you fetch by hand: get `EDAY_VANILLA.17.zip`, the version for other mods, from its page
+on ModDB and leave it in `~/Downloads`.
+
+The repository holds no game data. The build downloads BDLite, Freedoom and the guns' files from one
 fixed commit of Project Brutality, checks them, and makes the package from them. To add a gun, add an entry to
 `tools/gun_table.py`: its animations are one line each.
 
@@ -150,6 +167,6 @@ library. `gh0st-app-check` from the SDK is run before a release.
 
 ## Licences
 
-For your own device only. BDLite, Brutal Doom, Project Brutality and the Hell on Earth Starter Pack (by Sergeant Mark IV)
+For your own device only. BDLite, Brutal Doom, Project Brutality and Extermination Day (by Sergeant Mark IV)
 have no licence that allows passing them on, so don't publish the package or put it in a store. LZDoom is GPL-3.0
 (`engine/brutalzero.patch` holds the changes) and Freedoom is BSD-3-Clause.

@@ -149,6 +149,8 @@ actor BZ_Tracer : Tracer replaces Tracer { Radius 8 }
 actor BZ_MinigunTracer : MinigunTracer replaces MinigunTracer { Radius 8 }
 actor BZ_MonsterTracer : MonsterTracer replaces MonsterTracer { Radius 4 }
 actor BZ_ZombieManTracer : ZombieManTracer replaces ZombieManTracer { Radius 4 }
+actor BZ_MonsterMinigunTracer : MonsterMinigunTracer replaces MonsterMinigunTracer { Radius 6 }
+actor BZ_MastermindTracer : MastermindTracer replaces MastermindTracer { Radius 6 }
 
 // ---- Less blood in the air --------------------------------------------------
 // Kills still burst and paint the floor and walls. The cloud is thinner, so you

@@ -1,4 +1,6 @@
 version "3.7"
+#include "VEHICLES"
+#include "STORY"
 
 // Where the guns lie. MAPINFO puts these in the place of the map's own weapons. Each hands out the first gun of its list
 // that you do not have yet and that does not lie on this level already, so all of them turn up over an episode.
@@ -21,7 +23,7 @@ class BZ_GunSpot : Actor
 	override void PostBeginPlay()
 	{
 		Super.PostBeginPlay();
-		if (level.mapname ~== "MAP32" && !(self is "BZ_BfgSpot")) guns = "Mp40,Mg42," .. guns;     // the castle
+		if (level.mapname ~== "MAP42" && !(self is "BZ_BfgSpot")) guns = "Mp40,Mg42," .. guns;     // the castle
 		Array<string> list;
 		guns.Split(list, ",");
 		int pick = 0;
@@ -173,5 +175,56 @@ class BZ_Company : EventHandler
 			placed++;
 		}
 		if (placed) { gx.Push(where.x); gy.Push(where.y); }
+	}
+}
+
+// Litter. Spent cases, blood on the floor and bullet holes lie about for up to half a minute, and an army of 200 on the
+// last levels makes thousands of them, each with its own thinking. The oldest go first, and what falls too far away to be
+// seen on this screen is not kept at all.
+class BZ_Broom : EventHandler
+{
+	const KINDS = 8;
+	const ROOM = 160;
+	Actor heap[KINDS * ROOM];           // not an Array for each kind: the engine frees what only nested Arrays point to
+	class<Actor> kind[KINDS];
+	int next[KINDS], most[KINDS], far[KINDS];
+	class<Actor> foes, friends, shells;
+
+	void Rule(int i, string what, int keep, int reach) { kind[i] = (class<Actor>)(what); most[i] = min(keep, ROOM); far[i] = reach; }
+	override void OnRegister()
+	{
+		string s = "MonsterTracer";      foes = (class<Actor>)(s);       // names of classes that DECORATE makes later
+		s = "Map21MarineTracer";         friends = (class<Actor>)(s);
+		s = "FriendlyTankProjectile";    shells = (class<Actor>)(s);
+		Rule(0, "BulletCasing", 60, 700);
+		Rule(1, "BdBloodSpot", 160, 1600);
+		Rule(2, "DetectFloorBullet", 40, 900);
+		Rule(3, "DetectCeilBullet", 20, 900);
+		Rule(4, "BZ_BloodTrail", 90, 900);                              // in the air
+		Rule(5, "BZ_BloodTrailWeak", 90, 900);
+		Rule(6, "SmokeTrail", 40, 1200);
+		Rule(7, "BdBloodDropTrail", 40, 900);
+	}
+	override void WorldThingSpawned(WorldEvent e)
+	{
+		if (!e.Thing || e.Thing.bIsMonster) return;
+		if (e.Thing is foes || (e.Thing is friends && !(e.Thing is shells)))
+		{
+			let me = players[consoleplayer].mo;                          // two armies far away: a quarter of their bullets will do
+			double away = me ? me.Distance2D(e.Thing) : 0;
+			if (away > 2500 || (away > 1200 && random[BZBroom](0, 3))) e.Thing.Destroy();
+			return;
+		}
+		for (int i = 0; i < KINDS; i++)
+		{
+			if (!kind[i] || !(e.Thing is kind[i])) continue;
+			let me = players[consoleplayer].mo;
+			if (me && me.Distance2DSquared(e.Thing) > double(far[i]) * far[i]) { e.Thing.Destroy(); return; }
+			int at = i * ROOM + next[i];
+			if (heap[at]) heap[at].Destroy();
+			heap[at] = e.Thing;
+			next[i] = (next[i] + 1) % most[i];
+			return;
+		}
 	}
 }

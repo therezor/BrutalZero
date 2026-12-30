@@ -1,0 +1,334 @@
+// The story: who says what, where to go next, and what the vehicles tell you. All of it is drawn for a 320x170 screen.
+
+class BZ_Story : EventHandler
+{
+	Array<string> who, text;    // what is still to be said
+	Array<int> takes;
+	int nextAt;                  // the tic at which the next line comes
+	string task;
+	int taskUntil;
+	bool toldRide;
+	// where the arrow points
+	bool aim;
+	vector2 goal;
+	string goalName;
+	Actor guard;                // who keeps the way out shut
+	bool captainSpoke, held;
+
+	static void Say(string name, string words, int tics = 0)
+	{
+		let me = BZ_Story(EventHandler.Find("BZ_Story"));
+		if (!me) return;
+		words = StringTable.Localize(words, false);
+		if (tics == 0) tics = 50 + words.Length() * 3 / 2;          // about 20 letters a second
+		// in pages of two or three lines, so that you still see who shoots at you
+		Array<string> all;
+		words.Split(all, " ");
+		string page;
+		for (int i = 0; i < all.Size(); i++)
+		{
+			page = page .. (page == "" ? "" : " ") .. all[i];
+			// a page ends with its sentence if that is not far off
+			string last = page.Mid(page.Length() - 1, 1);
+			bool full = last == "." || last == "!" || last == "?" || last == ":";
+			if (i < all.Size() - 1 && !(full && page.Length() > 40) && page.Length() < 110) continue;
+			if (me.text.Size() == 0) me.nextAt = level.time + tics * page.Length() / words.Length();
+			me.who.Push(name);
+			me.text.Push(page);
+			me.takes.Push(tics * page.Length() / words.Length());
+			page = "";
+		}
+	}
+
+	override void WorldLoaded(WorldEvent e)
+	{
+		if (e.IsReopen) return;
+		captainSpoke = false; guard = null;
+		FindParts();
+		string key = "BZTASK_" .. level.mapname;
+		task = StringTable.Localize(key, false);
+		if (task == key) task = "";
+		taskUntil = level.time + 35 * 9;
+		if (level.mapname ~== "MAP01") Say("Lieutenant (speakers)", "EDAYTXT51");
+		if (level.mapname ~== "MAP02") Say("Lieutenant (speakers)", "EDAYTXT52");
+		if (level.mapname ~== "MAP03") Say("Lieutenant (speakers)", "EDAYTXT53");
+	}
+
+	// Made for a PC game's rockets and mouse: 15000 is ten minutes of shooting with these guns.
+	override void WorldThingSpawned(WorldEvent e)
+	{
+		if (e.Thing && e.Thing.GetClassName() == 'Infernal') e.Thing.A_SetHealth(5000);
+	}
+
+	override void WorldTick()
+	{
+		if (text.Size() > 0 && level.time >= nextAt)
+		{
+			who.Delete(0); text.Delete(0); takes.Delete(0);
+			if (text.Size() > 0) nextAt = level.time + takes[0];
+		}
+		if (level.time % 18 == 5) FindGoal();
+		PlayerInfo p = players[consoleplayer];
+		bool press = p.cmd.buttons & BT_USE;
+		if (press && !held && p.mo && p.health > 0 && !p.mo.FindInventory("BZ_Ride")) BZ_Vehicle.TryEnter(p.mo);
+		held = press;
+	}
+
+	// Levels are cut into parts that only a teleporter joins: the arrow then points at the teleporter, not through the wall.
+	Array<int> part;                            // of each sector
+	Array<int> portal, leads;                   // teleporter lines, and the part each one leads to
+
+	int Root(int i)
+	{
+		while (part[i] != i) { part[i] = part[part[i]]; i = part[i]; }
+		return i;
+	}
+	int PartAt(vector2 at) { return Root(Sector.PointInSector(at).Index()); }
+
+	void FindParts()
+	{
+		part.Clear(); portal.Clear(); leads.Clear();
+		for (int i = 0; i < level.sectors.Size(); i++) part.Push(i);
+		for (int i = 0; i < level.lines.Size(); i++)
+		{
+			line l = level.lines[i];
+			if (l.frontsector && l.backsector) part[Root(l.frontsector.Index())] = Root(l.backsector.Index());
+		}
+		for (int i = 0; i < level.lines.Size(); i++)
+		{
+			line l = level.lines[i];
+			if (!(l.activation & SPAC_PlayerActivate) || !l.frontsector) continue;
+			if (l.special == 70 || l.special == 71)                                      // Teleport: to a thing, or to one in a tagged sector
+			{
+				Actor spot;
+				if (l.args[0]) spot = ActorIterator.Create(l.args[0]).Next();
+				else if (l.args[1])
+				{
+					int n = SectorTagIterator.Create(l.args[1]).Next();
+					let any = ThinkerIterator.Create("TeleportDest");
+					while (spot = Actor(any.Next())) if (spot.CurSector.Index() == n) break;
+				}
+				if (spot) { portal.Push(i); leads.Push(PartAt(spot.pos.xy)); }
+			}
+			else if (l.special == 215)                                                   // Teleport_Line
+			{
+				let any = LineIdIterator.Create(l.args[1]);
+				int n;
+				while ((n = any.Next()) >= 0) if (n != i) { portal.Push(i); leads.Push(Root(level.lines[n].frontsector.Index())); break; }
+			}
+		}
+	}
+
+	vector2 Middle(int l) { return (level.lines[l].v1.p + level.lines[l].v2.p) / 2; }
+
+	// The way to a place in another part: the nearest teleporter here that leads there, over others if need be
+	vector2 Way(vector2 from, vector2 to)
+	{
+		if (portal.Size() == 0) return to;
+		int here = PartAt(from);
+		Array<int> good;
+		good.Push(PartAt(to));
+		for (int k = 0; k < good.Size() && good.Find(here) == good.Size(); k++)
+			for (int i = 0; i < portal.Size(); i++)
+			{
+				int begins = Root(level.lines[portal[i]].frontsector.Index());
+				if (leads[i] == good[k] && good.Find(begins) == good.Size()) good.Push(begins);
+			}
+		if (good[0] == here || good.Find(here) == good.Size()) return to;
+		double best = 1e9;
+		vector2 found = to;
+		for (int i = 0; i < portal.Size(); i++)
+		{
+			vector2 at = Middle(portal[i]);
+			if (Root(level.lines[portal[i]].frontsector.Index()) != here || leads[i] == here || good.Find(leads[i]) == good.Size() || (at - from).Length() >= best) continue;
+			best = (at - from).Length(); found = at;
+		}
+		return found;
+	}
+
+	// The next thing to walk to: a key that you don't have, else whoever guards the way out, else the way out
+	void FindGoal()
+	{
+		aim = false;
+		let me = players[consoleplayer].mo;
+		if (!me) return;
+		double best = 1e9;
+		let all = ThinkerIterator.Create("Key");
+		Inventory one;
+		while (one = Inventory(all.Next()))
+		{
+			if (one.owner || !one.bSpecial || me.FindInventory(one.GetClass())) continue;
+			double d = me.Distance2D(one);
+			if (d >= best) continue;
+			best = d; aim = true; goal = one.pos.xy; goalName = "KEY";
+		}
+		if (!aim)
+		{
+			let alive = ThinkerIterator.Create("Actor", Thinker.STAT_DEFAULT);
+			Actor who;
+			if (level.time % 72 < 18 || guard) guard = null;
+			while (!guard && (who = Actor(alive.Next())))
+				if (who.bIsMonster && who.health > 0 && !who.bDormant && (who.GetClassName() == 'Infernal' || (who.special && who.bBoss) || (who.special && who is "BZ_EnemyTank"))) guard = who;
+			if (guard) { aim = true; goal = guard.pos.xy; goalName = guard is "BZ_EnemyTank" ? "TANK" : "BOSS"; }
+		}
+		for (int i = 0; !aim || goalName == "EXIT"; i++)
+		{
+			if (i >= level.lines.Size()) break;
+			line l = level.lines[i];
+			if (l.special != 243 && l.special != 75 && l.special != 74 &&                  // Exit_Normal, Teleport_EndGame, Teleport_NewMap
+				!((l.special == 80 || l.special == 226) && l.args[0] == 3 && (level.mapname ~== "MAP22" || level.mapname ~== "MAP12"))) continue;    // a script that ends the level
+			vector2 at = Middle(i);
+			double d = (at - me.pos.xy).Length();
+			if (d >= best) continue;
+			best = d; aim = true; goal = at; goalName = "EXIT";
+		}
+		if (!aim) return;
+		vector2 to = Way(me.pos.xy, goal);
+		if (to != goal) goalName = "PORTAL";
+		goal = to;
+	}
+
+	ui void Box(int y, int h) { Screen.Dim(0, 0.55, 0, int(y * SY()), Screen.GetWidth(), int(h * SY()) + 1); }
+	ui double SY() { return Screen.GetHeight() / 170.; }
+	ui void Put(double x, double y, int col, string s)
+	{
+		Screen.DrawText(SmallFont, col, x, y, s, DTA_VirtualWidth, 320, DTA_VirtualHeight, 170, DTA_KeepRatio, true);
+	}
+	ui int Lines(string words, double y, int col)
+	{
+		let b = SmallFont.BreakLines(words, 300);
+		int n = b.Count();
+		for (int i = 0; i < n; i++) Put(160 - b.StringWidth(i) / 2, y + i * 9, col, b.StringAt(i));
+		return n;
+	}
+
+	override void RenderOverlay(RenderEvent e)
+	{
+		if (automapactive) return;
+		PlayerInfo p = players[consoleplayer];
+		if (!p.mo || p.health <= 0) return;
+		if (text.Size() > 0)
+		{
+			let b = SmallFont.BreakLines(text[0], 300);
+			Box(0, 13 + b.Count() * 9);
+			Put(160 - SmallFont.StringWidth(who[0]) / 2, 2, Font.CR_GOLD, who[0]);
+			Lines(text[0], 11, Font.CR_WHITE);
+			return;
+		}
+		if (level.time < taskUntil && task != "") Lines(task, 2, Font.CR_GOLD);
+		else Arrow(p.mo, e.ViewAngle);
+		Ride(p.mo);
+	}
+
+	// A small arrow at the top of the screen, and how far it is in steps of a metre
+	ui void Arrow(PlayerPawn me, double facing)
+	{
+		if (!aim || !CVar.FindCVar("bz_arrow").GetBool()) return;
+		vector2 d = goal - me.pos.xy;
+		double a = atan2(d.y, d.x) - facing + 90, k = SY();
+		vector2 c = (Screen.GetWidth() / 2., 9 * k);
+		vector2 tip = c + (cos(a), -sin(a)) * 7 * k, l = c + (cos(a + 145), -sin(a + 145)) * 7 * k, r = c + (cos(a - 145), -sin(a - 145)) * 7 * k, m = c + (cos(a + 180), -sin(a + 180)) * 2 * k;
+		color ink = goalName == "KEY" ? color(255, 220, 60) : color(90, 230, 90);
+		Screen.DrawThickLine(int(l.x), int(l.y), int(tip.x), int(tip.y), 2 * k, ink);
+		Screen.DrawThickLine(int(r.x), int(r.y), int(tip.x), int(tip.y), 2 * k, ink);
+		Screen.DrawThickLine(int(l.x), int(l.y), int(m.x), int(m.y), 2 * k, ink);
+		Screen.DrawThickLine(int(r.x), int(r.y), int(m.x), int(m.y), 2 * k, ink);
+		Put(172, 5, goalName == "KEY" ? Font.CR_GOLD : Font.CR_GREEN, String.Format("%s %d m", goalName, int(d.Length() / 32)));
+	}
+
+	ui void Ride(PlayerPawn me)
+	{
+		let ride = BZ_Ride(me.FindInventory("BZ_Ride"));
+		if (ride)
+		{
+			int left = max(1, ride.hull * 100 / ride.full);
+			string s = String.Format("%s %d%%", GetDefaultByType(ride.kind).title, left);
+			Put(4, text.Size() > 0 || level.time < taskUntil && task != "" ? 24 : 5, left > 50 ? Font.CR_GREEN : left > 25 ? Font.CR_GOLD : Font.CR_RED, s);
+			if (level.time < ride.since + 175) Lines("E: get out     Space and N: shoot", 118, Font.CR_WHITE);
+			return;
+		}
+		let near = ThinkerIterator.Create("BZ_Vehicle");
+		BZ_Vehicle v;
+		while (v = BZ_Vehicle(near.Next()))
+			if (v.Reachable(me)) { Lines("E: get in the " .. v.title.MakeLower(), 120, Font.CR_WHITE); return; }
+	}
+}
+
+// ---- The scenes at the evacuation centre -----------------------------------------
+// Their marines start these. The pack's own scripts print letters for a PC screen, so the scenes are told again here,
+// with the same words, times and doors.
+class BZ_Scene : Actor
+{
+	int began;
+	Default { +NOINTERACTION; +NOBLOCKMAP; +NOTONAUTOMAP }
+	override void PostBeginPlay() { Super.PostBeginPlay(); began = level.time; }
+	int Since() { return level.time - began; }
+	States { Spawn: TNT1 A -1; Stop; }
+}
+class BZ_Scene1 : BZ_Scene
+{
+	override void Tick()
+	{
+		int t = Since();
+		if (t == 1) { BZ_Story.Say("Marine", "EDAYTXT01", 350); BZ_Story.Say("Marine", "EDAYTXT02", 140); }
+		if (t == 500) { A_CallSpecial(130, 5); A_CallSpecial(133, 4, 1, 0); A_CallSpecial(21, 2, 999); A_CallSpecial(229, 5, 6, 1, 0); Destroy(); }
+	}
+}
+class BZ_Scene2 : BZ_Scene
+{
+	override void Tick()
+	{
+		int t = Since();
+		if (t == 1) BZ_Story.Say("Marine", "EDAYTXT03");
+		if (t == 200) { A_CallSpecial(252, 1, 100); Destroy(); }
+	}
+}
+class BZ_Scene3 : BZ_Scene
+{
+	override void Tick()
+	{
+		int t = Since();
+		if (t == 1)
+		{
+			BZ_Story.Say("Radio", "EDAYTXT04", 210);
+			BZ_Story.Say("Captain", "EDAYTXT05", 210);
+			BZ_Story.Say("Radio", "EDAYTXT06", 140);
+			BZ_Story.Say("Captain", "EDAYTXT07", 100);
+		}
+		if (t == 670) { Spawn("BZ_Scene4", pos); Destroy(); }          // the pack's captain waits until you look away
+	}
+}
+class BZ_Scene4 : BZ_Scene
+{
+	override void Tick()
+	{
+		int t = Since();
+		if (t == 1)
+		{
+			let story = BZ_Story(EventHandler.Find("BZ_Story"));
+			if (story.captainSpoke) { Destroy(); return; }
+			story.captainSpoke = true;
+			BZ_Story.Say("Captain", "EDAYTXT08");
+			BZ_Story.Say("Captain", "EDAYTXT09");
+			BZ_Story.Say("Captain", "EDAYTXT10");
+			BZ_Story.Say("Captain", "EDAYTXT11");
+			BZ_Story.Say("Captain", "EDAYTXT12");
+			BZ_Story.Say("Storage room open", "BZ_STORAGE");
+		}
+		if (t == 350) { A_CallSpecial(252, 7, 100); Destroy(); }       // the pack makes you wait half a minute
+	}
+}
+class BZ_Scene5 : BZ_Scene
+{
+	override void Tick()
+	{
+		int t = Since();
+		if (t == 1)
+		{
+			BZ_Story.Say("Marine", "EDAYTXT13");
+			BZ_Story.Say("Marine", "EDAYTXT14");
+			BZ_Story.Say("Marine", "EDAYTXT15");
+		}
+		if (t == 350) { A_CallSpecial(252, 34, 100); A_CallSpecial(25, 35, 100); A_CallSpecial(130, 33); Destroy(); }
+	}
+}

@@ -1,0 +1,12 @@
+[enu default]
+// What to do on a level: BZ_Story (STORY) shows it for a few seconds at the start.
+BZTASK_MAP12 = "Back on Earth. Fight your way out of the air base.";
+BZTASK_MAP15 = "The roads are blocked. Find the evacuation centre.";
+BZTASK_MAP16 = "Lead the squad through the war zone.";
+BZTASK_MAP18 = "Night in Los Angeles. Cross the dead streets.";
+BZTASK_MAP19 = "Take the underground to downtown.";
+BZTASK_MAP20 = "Downtown. A tank is waiting for you.";
+BZTASK_MAP21 = "The portal. Kill what guards it.";
+BZTASK_MAP22 = "The army is here. Storm the gate of Hell with it.";
+BZTASK_MAP42 = "Get out of the castle.";
+BZ_STORAGE = "Take what you need in the storage room, then leave.";

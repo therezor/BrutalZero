@@ -21,7 +21,7 @@ play() {  # play <map>: start the game on it as a normal user, run 4 s, quit
     echo "$?" > "/tmp/$1.code"
 }
 n=0; for m in $MAPS; do play "$m" & n=$((n + 1)); [ $((n % 5)) = 0 ] && wait; done; wait
-[ $n = 15 ] || no "$n levels, expected 15"
+[ $n = 16 ] || no "$n levels, expected 16"
 for m in $MAPS; do
     f=$(wc -l < "/tmp/$m.frames" 2>/dev/null || echo 0); l=/tmp/$m.log
     grep -aiE "script error|unknown (type|texture)|damaged|could not|couldn't|fatal|segmentation|invalid" "$l" | grep -av fluid | sort | uniq -c | head -5
@@ -54,7 +54,7 @@ useradd -m t-guns; ALL=$(sed -n 's/^ dict(id="\([A-Za-z0-9]*\)".*/\1/p' /tools/g
 fire() {
     local h=/home/t-guns/$1; mkdir -p "$h"
     echo "god; notarget; give BZ_$1; give RifleAmmo 100; give Shell 30; give RocketAmmo 20; give PlasmaAmmo 200; wait 3; use BZ_$1; wait 40; printinv; echo AFTER; +attack; wait 70; -attack; wait 5; printinv; quit" > "$h/fire.cfg"; chown -R t-guns "$h"
-    su t-guns -c "HOME=$h SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +map map14 +exec $h/fire.cfg" > "/tmp/gun.$1.log" 2>&1
+    su t-guns -c "HOME=$h SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +map map12 +exec $h/fire.cfg" > "/tmp/gun.$1.log" 2>&1
 }
 n=0; for g in $ALL; do fire "$g" & n=$((n + 1)); [ $((n % 9)) = 0 ] && wait; done; wait
 fired=0 dry=
@@ -85,10 +85,16 @@ older() {  # older <name> <lines of the key section>...
     [ -z "$lost" ]
 }
 older old2 M=+jump S=menu_save L=menu_load && older old3 M=+altattack N=+reload B=+zoom "L=netevent lastgun" J=weapprev H=+jump 9=menu_save 0=menu_load && ok "older settings get the new keys once, and keep what their owner changed" || no "older settings: $(grep -hE '^[A-Z0-9]=' /home/t-old[23]/.local/share/brutalzero/brutalzero.ini | tr '\n' ' ')"
+# The vehicles: get in, drive and shoot, get out; and the enemy's tank on the third level is there.
+useradd -m t-ride
+ride() { echo "god; notarget; wait 60; warp $2; wait 8; +use; wait 2; -use; wait 30; printinv; echo RIDING; +forward; +attack; wait 40; -attack; -forward; +use; wait 2; -use; wait 30; printinv; wait 5; quit" > /home/t-ride/$1.cfg
+    su t-ride -c "SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +skill 1 +map $1 +exec ~/$1.cfg" > /tmp/ride.$1.log 2>&1
+    perl -ne '$k = 1 if /^RIDING/; $n[$k // 0]++ if /^\s*BZ_Ride #/; END { exit !($n[0] && !$n[1]) }' /tmp/ride.$1.log; }
+ride map20 "-13536 -4716" && ride map21 "-150 -2110" && ride map12 "-2850 -1080" && ok "tank, walker and motorcycle: in, off and out again" || no "a vehicle does not work: $(grep -a BZ_Ride /tmp/ride.*.log | tr '\n' ' ')"
 # On the first level the map itself has nobody near the start. Walk about for 25 s: some must have been met.
 useradd -m t-walk
 { printf 'god; wait 10; '; for t in "left 11" "right 17" "left 26" "right 9" "left 22"; do set -- $t; printf '+forward; wait 40; +%s; wait %s; -%s; wait 35; +jump; wait 4; -jump; wait 30; +%s; wait 8; -%s; wait 40; -forward; echo LIST; currentpos; monster; ' $1 $2 $1 $1 $1; done; echo quit; } > /home/t-walk/w.cfg
-su t-walk -c "SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +skill 1 +map map11 +exec ~/w.cfg" > /tmp/walk.log 2>&1
+su t-walk -c "SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +skill 1 +map map12 +exec ~/w.cfg" > /tmp/walk.log 2>&1
 near=$(perl -ne 'if (/^LIST/) { $n = 0 } elsif (/position: \(([-\d.]+),([-\d.]+)/) { ($x, $y) = ($1, $2) } elsif (/^\w+ .*?\(([-\d.]+),\s*([-\d.]+)/) { $n++ if sqrt(($1 - $x) ** 2 + ($2 - $y) ** 2) < 900; $m = $n if $n > $m } END { print $m // 0 }' /tmp/walk.log)
 [ "$near" -ge 2 ] && ok "the first level is not empty: $near soldiers near at once" || no "the first level is empty ($near near)"
 apt-get remove -y -qq brutalzero > /dev/null 2>&1; [ -e /usr/lib/brutalzero ] || [ -e $d ] && no "files left after removal" || ok "removes cleanly"

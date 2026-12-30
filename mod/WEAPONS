@@ -180,6 +180,8 @@ actor BZ_UnmakerBolt : BZ_HellBolt
 }
 
 // ---- Who carries what --------------------------------------------------------
+actor BZ_TankShell : BdRocket { Speed 70 Damage 60 Scale 0.9 }        // tanks: see VEHICLES
+actor BZ_EnemyShell : BdRocket { Speed 32 Damage 8 Scale 0.8 -THRUSPECIES -MTHRUSPECIES }
 actor BZ_Marine : Doomer
 {
 	Player.StartItem "BZ_Pistol"

@@ -1,7 +1,7 @@
 #!/bin/bash
 # The build itself, inside the box that build.sh starts.
 set -euo pipefail
-VERSION=0.3.2
+VERSION=0.4.0
 LZDOOM_COMMIT=4ce19a12164ebd6802b7fb2f94d700a6e736d0fb          # tag 3.88b
 B=$PWD/build DL=$PWD/build/downloads DATA=$PWD/build/data; mkdir -p "$DL" "$DATA"
 
@@ -10,7 +10,8 @@ get() {  # get <file> <sha256> <url>
     echo "$2  $DL/$1" | sha256sum -c --quiet || { echo "wrong checksum: $1" >&2; exit 1; }
 }
 get bdlite.pk3   6e70a86175c571c07ab2db242600da4aef73ff084743ebcf500f0f8f8cfedc51 https://github.com/davidxn/BDLite/releases/download/v1.2/bdlite.pk3
-get hoe.zip      9b95c0e4e568db12881b9ded3aeadc9e3f685f0a19d6238ec68cb0f07a0c3c53 https://archive.org/download/brutal-doom-20b-hell-on-earth-starter-pack/Brutal_Doom_20b_Hell_on_Earth_Starter_Pack.zip
+[ -f "$DL/eday17.zip" ] || { echo "Extermination Day is missing: get EDAY_VANILLA.17.zip from its page on ModDB and put it into ~/Downloads" >&2; exit 1; }
+get eday17.zip   1e5a4a656577d7c43fb106e40d695421389b1d27dc4c4d1de5a223def35e11c4 -
 get freedoom.zip 3f9b264f3e3ce503b4fb7f6bdcb1f419d93c7b546f4df3e874dd878db9688f59 https://github.com/freedoom/freedoom/releases/download/v0.13.0/freedoom-0.13.0.zip
 bash tools/get_guns.sh "$DL/pb"
 
@@ -33,7 +34,7 @@ echo "== package"
 D=$B/stage; rm -rf "$D"; mkdir -p "$D"/DEBIAN "$D"/usr/{lib/brutalzero,share/brutalzero,share/doc/brutalzero,share/APPLaunch/{bin,applications,share/images}}
 strip -o "$D/usr/lib/brutalzero/lzdoom" "$B/engine/lzdoom"
 cp -r "$B"/engine/{lzdoom,game_support}.pk3 "$B"/index/{nodes,pictures.idx} "$D/usr/lib/brutalzero/"
-cp "$DATA"/{maps.wad,art.wad,bdlite.pk3,brutalzero.pk3,freedoom2.wad,loading.565} packaging/{brutalzero.ini,new_keys.awk} "$D/usr/share/brutalzero/"
+cp "$DATA"/{maps.wad,story.pk3,bdlite.pk3,brutalzero.pk3,freedoom2.wad,loading.565} packaging/{brutalzero.ini,new_keys.awk} "$D/usr/share/brutalzero/"
 install -m 755 packaging/brutalzero "$D/usr/share/APPLaunch/bin/brutalzero"
 cp packaging/brutalzero.desktop "$D/usr/share/APPLaunch/applications/"
 cp "$DATA/brutalzero.png" "$D/usr/share/APPLaunch/share/images/"

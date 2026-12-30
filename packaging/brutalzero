@@ -39,5 +39,5 @@ export BZLOADPIC="$DATA/loading.565"        # shown with a moving bar until the 
 # Frame-time log, for tuning: BZLOG=/tmp/frames.txt brutalzero
 exec "$LIB/lzdoom" -iwad "$IWAD" -config "$INI" -savedir "$HOMEDIR/saves" \
     -noautoload -nostartup -width 320 -height 170 \
-    -file "$DATA/maps.wad" "$DATA/art.wad" "$MOD" "$DATA/brutalzero.pk3" \
+    -file "$DATA/maps.wad" "$MOD" "$DATA/story.pk3" "$DATA/brutalzero.pk3" \
     +sv_nofreelook 1 "$@"

@@ -74,7 +74,7 @@ def from_patch(data):
     return raw(w, h, left, top, bytes(out), 0 in out)
 
 def art(name, data):
-    if name.upper().startswith(("SKY", "RSKY", "FIRESK")): return None
+    if name.upper().startswith(("SKY", "RSKY", "FIRESK", "TSKY", "SUNRISE", "DESERT")): return None
     try: return from_png(data) if data[:4] == b"\x89PNG" else from_patch(data)
     except (OSError, SyntaxError, ValueError, struct.error): return None
 

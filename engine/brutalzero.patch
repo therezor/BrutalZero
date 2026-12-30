@@ -294,6 +294,54 @@ index 90a8402..6af4481 100644
  			gl_PatchMenu();
  			UpdateJoystickMenu(NULL);
  
+diff --git a/src/d_net.cpp b/src/d_net.cpp
+index cc4f208..c6bcacd 100644
+--- a/src/d_net.cpp
++++ b/src/d_net.cpp
+@@ -43,6 +43,7 @@
+ #include "c_console.h"
+ #include "d_netinf.h"
+ #include "d_net.h"
++#include "stats.h"
+ #include "cmdlib.h"
+ #include "s_sound.h"
+ #include "m_cheat.h"
+@@ -948,6 +949,15 @@ void GetPackets (void)
+ //
+ int gametime;
+ 
++// [BZ] How many tics may wait to be run. Running a lot of dear tics before the next picture makes that picture later still,
++// which leaves even more tics to run: a big fight then went from 30 pictures a second to 2. A fight that is too much for the
++// board now runs a little slower instead, and as no commands pile up, the keys still act at once.
++static double bz_ticcost;	// ms, smoothed
++static int BZ_MostTics()
++{
++	return clamp(int(20 / MAX(bz_ticcost, 1.)), 1, 4);
++}
++
+ void NetUpdate (void)
+ {
+ 	int		lowtic;
+@@ -994,6 +1004,8 @@ void NetUpdate (void)
+ 		D_ProcessEvents ();
+ 		if (pauseext || (maketic - gametic) / ticdup >= BACKUPTICS/2-1)
+ 			break;			// can't hold any more
++		if (!netgame && maketic - gametic >= BZ_MostTics())
++			break;
+ 		
+ 		//Printf ("mk:%i ",maketic);
+ 		G_BuildTiccmd (&localcmds[maketic % LOCALCMDTICS]);
+@@ -2011,7 +2023,10 @@ void TryRunTics (void)
+ 			if (debugfile) fprintf (debugfile, "run tic %d\n", gametic);
+ 			C_Ticker ();
+ 			M_Ticker ();
++			cycle_t bzcost; bzcost.Reset(); bzcost.Clock();
+ 			G_Ticker();
++			bzcost.Unclock();
++			if (gamestate == GS_LEVEL) bz_ticcost += (MIN(bzcost.TimeMS(), 60.) - bz_ticcost) / 8;
+ 			gametic++;
+ 
+ 			NetUpdate ();	// check for new console commands
 diff --git a/src/dthinker.cpp b/src/dthinker.cpp
 index 55217d5..b6b4b2c 100644
 --- a/src/dthinker.cpp

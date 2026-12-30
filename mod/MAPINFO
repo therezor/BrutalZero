@@ -1,6 +1,6 @@
-// Brutal Doom for the CardputerZero: fifteen levels of the Hell on Earth Starter Pack.
-// Left out: MAP13, MAP16 and MAP18, whose long open streets make enemies too small to see on a 320x170
-// screen (MAP16 also fell under 30 fps), and MAP07 and MAP08.
+// Brutal Doom for the CardputerZero: levels of Extermination Day, picked for a small screen.
+// Left out on Earth: MAP13, MAP14, MAP17 and MAP18 with their three keys and long ways back. MAP18 here is the pack's MAP18B.
+// On Mars: MAP07, MAP08, and MAP09, whose laboratory full of things took 20 ms a tic on the device.
 
 gameinfo
 {
@@ -14,7 +14,7 @@ gameinfo
 	menufontcolor_label = "WHITE"
 	menufontcolor_selection = "GOLD"
 	playerclasses = "BZ_Marine"
-	addeventhandlers = "BZ_LastGun", "BZ_Company"
+	addeventhandlers = "BZ_LastGun", "BZ_Company", "BZ_Story", "BZ_Broom"
 }
 
 // Three skills made for a thumb keyboard: soldiers shoot instantly, so they hurt less.
@@ -43,9 +43,9 @@ skill hard
 }
 
 clearepisodes
-episode MAP11 { name = "Los Angeles" }
-episode MAP32 { name = "Castle Wolfenstein" }
-episode MAP01 { name = "Mars Base" }
+episode MAP12 { name = "Extermination Day" }
+episode MAP01 { name = "How it began: Mars" }
+episode MAP42 { name = "Castle Wolfenstein" }
 
 DoomEdNums
 {
@@ -57,11 +57,12 @@ DoomEdNums
 	2004 = BZ_PlasmaSpot
 	2005 = BZ_SawSpot
 	2006 = BZ_BfgSpot
-	// Things of the full Brutal Doom that BDLite does not have.
-	5634 = none
-	8362 = none
-	12344 = none
-	12345 = none
+	5010 = BZ_ChaingunSpot
+	// Vehicles; tools/cut_eday.py puts them on the levels.
+	25001 = BZ_Tank
+	25002 = BZ_Mech
+	25003 = BZ_Bike
+	25004 = BZ_EnemyTank
 }
 
 // The haze hides what is too far away to make out anyway.
@@ -71,12 +72,14 @@ defaultmap
 	fallingdamage
 	fade = "14 14 1c"
 }
-map MAP11 "Return to Earth"       { levelnum = 11 next = "MAP12" secretnext = "MAP12" sky1 = "SKY2MO" music = "$MUSIC_STLKS2" }
-map MAP12 "Depot"                 { levelnum = 12 next = "MAP14" secretnext = "MAP14" sky1 = "SKY2" music = "$MUSIC_THEDA2" }
-map MAP14 "Warzone"               { levelnum = 14 next = "MAP15" secretnext = "MAP15" sky1 = "SKY2NO" music = "$MUSIC_RUNNI2" }
-map MAP15 "Twisted Neighborhood"  { levelnum = 15 next = "MAP31" secretnext = "MAP31" sky1 = "SKY2RED" music = "$MUSIC_DDTBL2" }
-map MAP31 "Los Angeles Holocaust" { levelnum = 31 next = "MAP17" secretnext = "MAP17" sky1 = "SKY2NI" music = "$MUSIC_RUNNIN" }
-map MAP17 "Final Destination"     { levelnum = 17 next = "EndTitle" secretnext = "EndTitle" sky1 = "SKY2NIE" music = "$MUSIC_STLKS3" }
+map MAP12 "Return to Earth"        { levelnum = 12 next = "MAP15" secretnext = "MAP15" sky1 = "SUNRISE1" music = "EDMU11" }
+map MAP15 "Roadblocks"             { levelnum = 15 next = "MAP16" secretnext = "MAP16" sky1 = "DESERT3" music = "EDMU14" }
+map MAP16 "Warzone"                { levelnum = 16 next = "MAP18" secretnext = "MAP18" sky1 = "SKY2RED" music = "EDMU13" }
+map MAP18 "Dead Streets"           { levelnum = 18 next = "MAP19" secretnext = "MAP19" sky1 = "SKY2NI" music = "EDMU16" }
+map MAP19 "Final Destination"      { levelnum = 19 next = "MAP20" secretnext = "MAP20" sky1 = "SKY2NIE" music = "EDMU17" }
+map MAP20 "Downtown Assault"       { levelnum = 20 next = "MAP21" secretnext = "MAP21" sky1 = "SKY2MO" music = "EDMU18" }
+map MAP21 "Eye of the Storm"       { levelnum = 21 next = "MAP22" secretnext = "MAP22" sky1 = "SKY2MO" music = "EDMU15" }
+map MAP22 "The Counter-Offensive"  { levelnum = 22 next = "EndTitle" secretnext = "EndTitle" sky1 = "SKY3" music = "EDMU19" }
 
 defaultmap
 {
@@ -84,19 +87,19 @@ defaultmap
 	fallingdamage
 	fade = "20 24 2c"
 }
-map MAP32 "Castle Wolfenstein"    { levelnum = 32 next = "EndTitle" secretnext = "EndTitle" sky1 = "SKY2WOLF" music = "$MUSIC_ROMERO" }
+map MAP42 "Castle Wolfenstein"     { levelnum = 42 next = "EndTitle" secretnext = "EndTitle" sky1 = "SKY2WOLF" music = "DUTY" }
 
 defaultmap
 {
 	par = 600
 	fallingdamage
 	fade = "0c 08 06"
+	gravity = 500
 }
-map MAP01 "Hangar"                { levelnum = 1 next = "MAP02" secretnext = "MAP02" sky1 = "SKY1" music = "$MUSIC_RUNNIN" }
-map MAP02 "Nukage Processing"     { levelnum = 2 next = "MAP03" secretnext = "MAP03" sky1 = "SKY1" music = "$MUSIC_STALKS" }
-map MAP03 "Water Treatment Plant" { levelnum = 3 next = "MAP04" secretnext = "MAP04" sky1 = "SKY1" music = "$MUSIC_COUNTD" }
-map MAP04 "Communications Center" { levelnum = 4 next = "MAP05" secretnext = "MAP05" sky1 = "SKY1" music = "$MUSIC_BETWEE" }
-map MAP05 "Marine HQ"             { levelnum = 5 next = "MAP06" secretnext = "MAP06" sky1 = "SKY1" music = "$MUSIC_DOOM" }
-map MAP06 "Nuclear Power Plant"   { levelnum = 6 next = "MAP09" secretnext = "MAP09" sky1 = "SKY1" music = "$MUSIC_THE_DA" }
-map MAP09 "Bio Labs"              { levelnum = 9 next = "MAP10" secretnext = "MAP10" sky1 = "SKY1" music = "$MUSIC_IN_CIT" }
-map MAP10 "Portal Testing Labs"   { levelnum = 10 next = "EndTitle" secretnext = "EndTitle" sky1 = "SKY1" music = "$MUSIC_DEAD" }
+map MAP01 "Hangar"                 { levelnum = 1 next = "MAP02" secretnext = "MAP02" sky1 = "TSKY1" music = "EDMU01" }
+map MAP02 "Nukage Processing"      { levelnum = 2 next = "MAP03" secretnext = "MAP03" sky1 = "TSKY1" music = "EDMU02" }
+map MAP03 "Communications Center"  { levelnum = 3 next = "MAP04" secretnext = "MAP04" sky1 = "TSKY1" music = "EDMU03" }
+map MAP04 "Life Support Facility"  { levelnum = 4 next = "MAP05" secretnext = "MAP05" sky1 = "TSKY1" music = "EDMU04" }
+map MAP05 "Marine HQ"              { levelnum = 5 next = "MAP06" secretnext = "MAP06" sky1 = "TSKY1" music = "EDMU05" }
+map MAP06 "Nuclear Power Plant"    { levelnum = 6 next = "MAP10" secretnext = "MAP10" sky1 = "TSKY1" music = "EDMU06" }
+map MAP10 "Portal Testing Labs"    { levelnum = 10 next = "MAP12" secretnext = "MAP12" sky1 = "TSKY1" music = "EDMU10" }

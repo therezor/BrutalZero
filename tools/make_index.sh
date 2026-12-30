@@ -8,7 +8,7 @@ MAPS=$(python3 -c 'import struct,sys; d=open(sys.argv[1],"rb").read(); n,o=struc
 one() { local h; h=$(mktemp -d); echo "wait 2; quit" > "$h/q.cfg"
     (cd "$E" && HOME=$h BZMAKEINDEX="$h/pictures.idx" timeout 100 ./lzdoom -iwad "$D/freedoom2.wad" -config "$h/c.ini" -width 320 -height 170 \
         -noautoload -nostartup -nosound +vid_forcesurface 1 +vid_renderer 0 +fullscreen 0 +gl_cachenodes 1 +gl_cachetime 0 \
-        -file "$D/maps.wad" "$D/art.wad" "$D/bdlite.pk3" "$D/brutalzero.pk3" +map "$1" +exec "$h/q.cfg" > "$h/log" 2>&1) || true
+        -file "$D/maps.wad" "$D/bdlite.pk3" "$D/story.pk3" "$D/brutalzero.pk3" +map "$1" +exec "$h/q.cfg" > "$h/log" 2>&1) || true
     local f; f=$(find "$h" -iname "$1.gzc" | head -1); [ -n "$f" ] || { echo "no nodes for $1" >&2; tail -3 "$h/log" >&2; return 1; }
     cp "$f" "$O/nodes/$1.gzc"; [ "$1" != "${MAPS%% *}" ] || cp "$h/pictures.idx" "$O/pictures.idx.new"; rm -rf "$h"; }
 pids=(); for m in $MAPS; do

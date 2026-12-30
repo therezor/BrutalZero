@@ -1,1 +1,2 @@
 server bool bz_company = true;    // where the start of a level is deserted, some of its soldiers stand near it (ZSCRIPT)
+user bool bz_arrow = true;
