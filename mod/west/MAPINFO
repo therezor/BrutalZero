@@ -1,0 +1,12 @@
+// A Fistful of Doom: a western town, then a desert pueblo
+map MAP01 "Main Street" { levelnum = 1 next = "MAP02" sky1 = "SKY1" fade = "58 52 4a" music = "$MUSIC_RUNNIN" par = 300 }
+map MAP02 "The Pueblo" { levelnum = 2 next = "EndTitle" sky1 = "SKY1" fade = "58 52 4a" music = "$MUSIC_STALKS" par = 300 }
+clearepisodes
+episode MAP01 { name = "Brutal West" }
+
+gameinfo
+{
+	// The menu text of A Fistful of Doom is black: put light sand behind it, not a dark tint.
+	dimcolor = "e0 bc 80"
+	dimamount = 0.7
+}

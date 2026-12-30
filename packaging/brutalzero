@@ -1,0 +1,37 @@
+#!/bin/sh
+# BrutalZero launcher: brutalzero west|area51|city
+set -eu
+
+LIB=/usr/lib/brutalzero
+DATA=/usr/share/brutalzero
+HOMEDIR="${XDG_DATA_HOME:-$HOME/.local/share}/brutalzero"
+PACK="${1:-west}"
+[ $# -gt 0 ] && shift
+
+case $PACK in
+    west)   MAPS="$DATA/maps/fistful.wad"                          LAST="$DATA/west.pk3 $DATA/west-sprites.wad" ;;
+    area51) MAPS="$DATA/maps/area51.wad"                           LAST="$DATA/area51.pk3" ;;
+    city)   MAPS="$DATA/maps/darkcvnt.wad $DATA/maps/doomcity.wad" LAST="$DATA/city.pk3" ;;
+    *) echo "usage: brutalzero west|area51|city" >&2; exit 2 ;;
+esac
+
+mkdir -p "$HOMEDIR/saves/$PACK"
+[ -f "$HOMEDIR/brutalzero.ini" ] || cp "$DATA/brutalzero.ini" "$HOMEDIR/brutalzero.ini"
+
+# Your own Doom 2 data wins over the free Freedoom data.
+IWAD="$DATA/freedoom2.wad"
+for f in "$HOMEDIR/doom2.wad" "$HOMEDIR/DOOM2.WAD"; do [ -f "$f" ] && IWAD=$f; done
+
+# Another build of the mod can take BDLite's place: drop it in as mod.pk3.
+MOD="$DATA/bdlite.pk3"
+[ -f "$HOMEDIR/mod.pk3" ] && MOD="$HOMEDIR/mod.pk3"
+
+cd "$HOMEDIR"
+export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-KMSDRM}"
+
+# Frame-time log, for tuning: BZLOG=/tmp/frames.txt brutalzero west
+# shellcheck disable=SC2086  # the lists above hold several paths, none with spaces
+exec "$LIB/lzdoom" -iwad "$IWAD" -config "$HOMEDIR/brutalzero.ini" -savedir "$HOMEDIR/saves/$PACK" \
+    -noautoload -nostartup -width 320 -height 170 \
+    -file $MAPS "$MOD" "$DATA/brutalzero.pk3" $LAST \
+    +sv_nofreelook 1 "$@"

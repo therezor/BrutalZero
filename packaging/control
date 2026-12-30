@@ -1,0 +1,12 @@
+Package: brutalzero
+Version: @VERSION@
+Section: games
+Priority: optional
+Architecture: arm64
+Installed-Size: @SIZE@
+Maintainer: BrutalZero <brutalzero@localhost>
+Depends: libsdl2-2.0-0 (>= 2.0.18), libopenal1, libsndfile1, libmpg123-0t64, libjpeg62-turbo, libbz2-1.0, zlib1g, libstdc++6, libgomp1, libc6 (>= 2.38)
+Description: Brutal Doom shooter for the CardputerZero
+ BDLite on a tuned LZDoom, with city, desert and western maps where you
+ fight soldiers more than demons. For personal use: the mod and maps
+ are not licensed for a store.

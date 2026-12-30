@@ -1,0 +1,898 @@
+diff --git a/libraries/zmusic/mididevices/music_fluidsynth_mididevice.cpp b/libraries/zmusic/mididevices/music_fluidsynth_mididevice.cpp
+index 4e0edf4..b7b15ea 100644
+--- a/libraries/zmusic/mididevices/music_fluidsynth_mididevice.cpp
++++ b/libraries/zmusic/mididevices/music_fluidsynth_mididevice.cpp
+@@ -221,8 +221,8 @@ FluidSynthMIDIDevice::FluidSynthMIDIDevice(int samplerate, std::vector<std::stri
+ 		return;
+ 	}
+ 
++	delete_fluid_synth(FluidSynth);	// first: it still uses the settings
+ 	delete_fluid_settings(FluidSettings);
+-	delete_fluid_synth(FluidSynth);
+ 	FluidSynth = nullptr;
+ 	FluidSettings = nullptr;
+ 	throw std::runtime_error("Failed to load any MIDI patches.\n");
+diff --git a/src/actor.h b/src/actor.h
+index 2eeb41f..488c3f5 100644
+--- a/src/actor.h
++++ b/src/actor.h
+@@ -414,6 +414,7 @@ enum ActorFlag8
+ 	MF8_ABSVIEWANGLES	= 0x00000400,	// [MC] By default view angle/pitch/roll is an offset. This will make it absolute instead.
+ 	MF8_FALLDAMAGE		= 0x00000800,	// Monster will take fall damage regardless of map settings.
+ 	MF8_ALLOWTHRUBITS		= 0x00008000,	// [MC] Enable ThruBits property
++	MF8_BZCOSMETIC		= 0x40000000,	// BrutalZero: +CLIENTSIDEONLY in a mod, for looks only. LZDoom ignored it
+ };
+ 
+ // --- mobj.renderflags ---
+diff --git a/src/actorinlines.h b/src/actorinlines.h
+index a04494b..92119e9 100644
+--- a/src/actorinlines.h
++++ b/src/actorinlines.h
+@@ -33,6 +33,24 @@ inline DVector3 PosRelative(const DVector3 &pos, line_t *line, sector_t *refsec
+ }
+ 
+ 
++// BrutalZero: blood, smoke, flares, casings. Nothing you can shoot, touch or be hurt by.
++inline bool BZ_IsEffect(const AActor *thing)
++{
++	if (thing->player != nullptr || (thing->flags & (MF_SHOOTABLE | MF_SPECIAL | MF_SOLID | MF_CORPSE)) || (thing->flags3 & MF3_ISMONSTER))
++		return false;
++	if (thing->flags5 & MF5_NOINTERACTION)
++		return true;
++	return (thing->flags & MF_NOBLOCKMAP) && const_cast<AActor*>(thing)->IsZeroDamage();
++}
++
++// BrutalZero: may the drawing code leave this one out when there is too much of it?
++// Wider than BZ_IsEffect: also what the mod calls visual only, such as blood puddles.
++inline bool BZ_IsLooks(const AActor *thing)
++{
++	if (!(thing->flags8 & MF8_BZCOSMETIC)) return BZ_IsEffect(thing);
++	return thing->player == nullptr && !(thing->flags & (MF_SHOOTABLE | MF_SPECIAL | MF_SOLID)) && !(thing->flags3 & MF3_ISMONSTER) && thing->IsZeroDamage();
++}
++
+ inline void AActor::ClearInterpolation()
+ {
+ 	Prev = Pos();
+diff --git a/src/d_main.cpp b/src/d_main.cpp
+index 90a8402..ff00b16 100644
+--- a/src/d_main.cpp
++++ b/src/d_main.cpp
+@@ -1,3 +1,4 @@
++#include <chrono>
+ //-----------------------------------------------------------------------------
+ // Copyright 1993-1996 id Software
+ // Copyright 1999-2016 Randy Heit
+@@ -1062,6 +1063,36 @@ void D_ErrorCleanup ()
+ //
+ //==========================================================================
+ 
++// ---------------------------------------------------------------------------
++// BrutalZero: effect governor.
++// Blood, smoke and flares are most of the draw cost in a fight. The software
++// renderer gives them a pixel budget per frame, and this scales that budget so
++// game logic plus drawing stays under r_fxtarget milliseconds.
++CVAR (Float, r_fxtarget, 24.f, CVAR_ARCHIVE)	// 0 turns the governor off
++CVAR (Float, r_fxsimulate, 1.f, 0)				// testing: pretend the CPU is this much slower
++double bz_simms, bz_viewms;
++float r_fxscale = 1.f;
++
++double BZ_Now ()
++{
++	using namespace std::chrono;
++	return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
++}
++
++static void BZ_Govern ()
++{
++	if (r_fxtarget <= 0) r_fxscale = 1.f;
++	else
++	{
++		double ms = (bz_simms + bz_viewms) * r_fxsimulate;
++		if (ms > r_fxtarget) r_fxscale = (float)MAX(0.05, r_fxscale * MAX(0.5, r_fxtarget / ms));
++		else if (ms < r_fxtarget * 0.8) r_fxscale = MIN(1.f, r_fxscale * 1.08f + 0.005f);
++	}
++	static FILE *log = getenv("BZLOG") ? fopen(getenv("BZLOG"), "w") : nullptr;
++	if (log) { fprintf(log, "%d %.3f %.3f %.2f\n", gametic, bz_simms, bz_viewms, r_fxscale); if (gametic % 50 == 0) fflush(log); }
++	bz_simms = bz_viewms = 0;
++}
++
+ void D_DoomLoop ()
+ {
+ 	int lasttic = 0;
+@@ -1111,6 +1142,7 @@ void D_DoomLoop ()
+ 			// Update display, next frame, with current state.
+ 			I_StartTic ();
+ 			D_Display ();
++			BZ_Govern ();
+ 			S_UpdateMusic();
+ 			if (wantToRestart)
+ 			{
+diff --git a/src/dthinker.cpp b/src/dthinker.cpp
+index 55217d5..b6b4b2c 100644
+--- a/src/dthinker.cpp
++++ b/src/dthinker.cpp
+@@ -33,6 +33,7 @@
+ */
+ 
+ #include "dthinker.h"
++#include "types.h"
+ #include "stats.h"
+ #include "p_local.h"
+ #include "p_effect.h"
+@@ -600,8 +601,12 @@ struct ProfileInfo
+ TMap<FName, ProfileInfo> Profiles;
+ 
+ 
++extern bool bz_particles;	// p_mobj.cpp
++
+ void DThinker::RunThinkers ()
+ {
++	bz_particles = false;
++
+ 	int i, count;
+ 
+ 	ThinkCount = 0;
+@@ -625,6 +630,8 @@ void DThinker::RunThinkers ()
+ 
+ 	auto recreateLights = [=]()
+ 	{
++		// BrutalZero: no lights and no particle effects, no reason to walk through every actor.
++		if (!dolights && !bz_particles) return;
+ 		auto it = TThinkerIterator<AActor>();
+ 
+ 		// Set dynamic lights at the end of the tick, so that this catches all changes being made through the last frame.
+@@ -651,6 +658,11 @@ void DThinker::RunThinkers ()
+ 		}
+ 	};
+ 
++	// BrutalZero, development: BZPROF=1 lists the costliest actor classes every 100 tics,
++	// BZPROF=n does it for tic n and the four after it.
++	static const int bzprof = getenv("BZPROF") ? atoi(getenv("BZPROF")) : 0;
++	if (bzprof == 1 ? level.maptime % 100 == 99 : bzprof > 1 && level.maptime >= bzprof && level.maptime < bzprof + 5) { profilethinkers = 8; profilelimit = 9; }
++
+ 	if (!profilethinkers)
+ 	{
+ 		// Tick every thinker left from last time
+@@ -895,6 +907,8 @@ void DThinker::CallTick()
+ 	IFVIRTUAL(DThinker, Tick)
+ 	{
+ 		// Without the type cast this picks the 'void *' assignment...
++		// BrutalZero: most classes have the engine's own Tick, so don't go through the script VM for it.
++		if (func->VarFlags & VARF_Native) { Tick(); return; }
+ 		VMValue params[1] = { (DObject*)this };
+ 		VMCall(func, params, 1, nullptr, 0);
+ 	}
+diff --git a/src/g_game.cpp b/src/g_game.cpp
+index 73256be..4c490de 100644
+--- a/src/g_game.cpp
++++ b/src/g_game.cpp
+@@ -1061,8 +1061,14 @@ bool G_Responder (event_t *ev)
+ // G_Ticker
+ // Make ticcmd_ts for the players.
+ //
++// BrutalZero: time spent in game logic since the last drawn frame (d_main.cpp)
++extern double bz_simms;
++double BZ_Now ();
++struct BZ_SimTimer { double t0 = BZ_Now (); ~BZ_SimTimer () { bz_simms += BZ_Now () - t0; } };
++
+ void G_Ticker ()
+ {
++	BZ_SimTimer simtimer;
+ 	int i;
+ 	gamestate_t	oldgamestate;
+ 
+@@ -2842,7 +2848,7 @@ void G_DoPlayDemo (void)
+ 	else
+ 	{
+ 		// don't spend a lot of time in loadlevel 
+-		precache = false;
++		// BrutalZero: preload for demos too, so timing them matches real play.
+ 		demonew = true;
+ 		if (mapname.Len() != 0)
+ 		{
+diff --git a/src/menu/menu.cpp b/src/menu/menu.cpp
+index ec9f382..cb592ae 100644
+--- a/src/menu/menu.cpp
++++ b/src/menu/menu.cpp
+@@ -647,6 +647,12 @@ bool M_Responder (event_t *ev)
+ 				case GK_BACKSPACE:		mkey = MKEY_Clear;		break;
+ 				case GK_PGUP:			mkey = MKEY_PageUp;		break;
+ 				case GK_PGDN:			mkey = MKEY_PageDown;	break;
++				// BrutalZero: the CardputerZero's direction cluster and the fire key drive menus too.
++				case 'F':				mkey = MKEY_Up;			break;
++				case 'X':				mkey = MKEY_Down;		break;
++				case 'Z':				mkey = MKEY_Left;		break;
++				case 'C':				mkey = MKEY_Right;		break;
++				case ' ':				mkey = MKEY_Enter;		break;
+ 				default:
+ 					if (!keyup)
+ 					{
+diff --git a/src/p_maputl.cpp b/src/p_maputl.cpp
+index 06d2a24..5df7154 100644
+--- a/src/p_maputl.cpp
++++ b/src/p_maputl.cpp
+@@ -448,6 +448,7 @@ bool AActor::FixMapthingPos()
+ void AActor::LinkToWorld(FLinkContext *ctx, bool spawningmapthing, sector_t *sector)
+ {
+ 	bool spawning = spawningmapthing;
++	subsector_t *found = nullptr;
+ 
+ 	if (spawning)
+ 	{
+@@ -461,7 +462,9 @@ void AActor::LinkToWorld(FLinkContext *ctx, bool spawningmapthing, sector_t *sec
+ 	{
+ 		if (!spawning)
+ 		{
+-			sector = P_PointInSector(Pos());
++			found = P_PointInSubsector(X(), Y());
++			sector = found->sector;
++			if (level.HeadGamenode() != level.HeadNode()) found = nullptr;
+ 		}
+ 		else
+ 		{
+@@ -470,7 +473,8 @@ void AActor::LinkToWorld(FLinkContext *ctx, bool spawningmapthing, sector_t *sec
+ 	}
+ 
+ 	Sector = sector;
+-	subsector = R_PointInSubsector(Pos());	// this is from the rendering nodes, not the gameplay nodes!
++	// BrutalZero: most maps use one set of nodes for both, so the first lookup is enough.
++	subsector = found != nullptr ? found : R_PointInSubsector(Pos());	// this is from the rendering nodes, not the gameplay nodes!
+ 
+ 	if (!(flags & MF_NOSECTOR))
+ 	{
+@@ -497,8 +501,10 @@ void AActor::LinkToWorld(FLinkContext *ctx, bool spawningmapthing, sector_t *sec
+ 		// When a node is deleted, its sector links (the links starting
+ 		// at sector_t->touching_thinglist) are broken. When a node is
+ 		// added, new sector links are created.
+-		touching_sectorlist = P_CreateSecNodeList(this, radius, ctx != nullptr? ctx->sector_list : nullptr, &sector_t::touching_thinglist);	// Attach to thing
+-		if (renderradius == 0)
++		// BrutalZero: effects are linked to the sector they are in and no others.
++		const bool effect = BZ_IsEffect(this);
++		touching_sectorlist = P_CreateSecNodeList(this, radius, ctx != nullptr? ctx->sector_list : nullptr, &sector_t::touching_thinglist, effect);	// Attach to thing
++		if (renderradius == 0 || (effect && renderradius > 0))
+ 			touching_rendersectors = P_CreateSecNodeList(this, radius, ctx != nullptr ? ctx->render_list : nullptr, &sector_t::touching_renderthings, true);
+ 		else if (renderradius > 0)
+ 			touching_rendersectors = P_CreateSecNodeList(this, RenderRadius(), ctx != nullptr ? ctx->render_list : nullptr, &sector_t::touching_renderthings);
+diff --git a/src/p_mobj.cpp b/src/p_mobj.cpp
+index 000deae..95c6c64 100644
+--- a/src/p_mobj.cpp
++++ b/src/p_mobj.cpp
+@@ -3587,6 +3587,37 @@ DEFINE_ACTION_FUNCTION(AActor, CheckPortalTransition)
+ //
+ // P_MobjThinker
+ //
++// BrutalZero: does nothing happen to this actor until its next frame?
++// Trees, pickups, corpses, casings, blood spots, and monsters between two steps: hundreds of
++// actors that stand on the floor with no speed. A full tick reads about a kilobyte of each,
++// which is most of the game logic's time on a CPU with 512 KB of cache.
++static bool BZ_CanWait(const AActor *a)
++{
++	static const bool nosleep = getenv("BZNOSLEEP") != nullptr;	// for comparing the two
++	if (nosleep) return false;
++	if (!(a->tics > 1 || a->tics == -1) || !a->Vel.isZero() || a->player != nullptr || a->effects != 0 || a->Inventory != nullptr)
++		return false;
++	if ((a->ObjectFlags & OF_JustSpawned) || ((a->flags8 & MF8_INSCROLLSEC) && level.Scrolls.Size() > 0) || (a->flags6 & MF6_TOUCHY) || (a->flags2 & MF2_BLASTED) || (a->flags & (MF_UNMORPHED | MF_STEALTH)) || (a->flags7 & MF7_HANDLENODELAY))
++		return false;
++	const bool monster = !!(a->flags3 & MF3_ISMONSTER);
++	if (a->Z() != a->floorz && !(a->flags5 & MF5_NOINTERACTION) && (!(a->flags & MF_NOGRAVITY) || (a->flags & MF_FLOAT) || monster))
++		return false;	// falling, or floating
++	if ((a->flags & MF_MISSILE) && !BZ_IsEffect(a))
++		return false;
++	if (((a->flags & MF_CORPSE) || (a->flags6 & MF6_KILLED)) && !(a->flags3 & MF3_CRASHED))
++		return false;	// a body that has just come down
++	if ((a->flags & MF_SOLID) && a->floorsector != nullptr && a->floorsector->floorplane.isSlope())
++		return false;
++	if (a->PoisonDurationReceived != 0)
++		return false;
++	if (monster && (a->health <= 0) && ((a->flags5 & MF5_ALWAYSRESPAWN) || G_SkillProperty(SKILLP_Respawn)))
++		return false;
++	return !const_cast<AActor *>(a)->isFrozen();
++}
++
++int bz_waiting;		// how many actors skipped their tick, for BZSYNC (p_tick.cpp)
++bool bz_particles;	// some actor has a particle effect this tic (dthinker.cpp)
++
+ void AActor::Tick ()
+ {
+ 	// [RH] Data for Heretic/Hexen scrolling sectors
+@@ -3617,6 +3648,15 @@ void AActor::Tick ()
+ 		return;
+ 	}
+ 
++	if (effects | fountaincolor) bz_particles = true;
++
++	if (BZ_CanWait(this))
++	{
++		bz_waiting++;
++		if (tics > 1) tics--;
++		return;
++	}
++
+ 	if (flags5 & MF5_NOINTERACTION)
+ 	{
+ 		// only do the minimally necessary things here to save time:
+diff --git a/src/p_secnodes.cpp b/src/p_secnodes.cpp
+index 892b3a7..d89954c 100644
+--- a/src/p_secnodes.cpp
++++ b/src/p_secnodes.cpp
+@@ -227,6 +227,13 @@ msecnode_t *P_CreateSecNodeList(AActor *thing, double radius, msecnode_t *sector
+ {
+ 	msecnode_t *node;
+ 
++	// BrutalZero: an effect that stays in its sector keeps its one node as it is.
++	if (restricted && sector_list != nullptr && sector_list->m_tnext == nullptr && sector_list->m_sector == thing->Sector)
++	{
++		sector_list->m_thing = thing;
++		return sector_list;
++	}
++
+ 	// First, clear out the existing m_thing fields. As each node is
+ 	// added or verified as needed, m_thing will be set properly. When
+ 	// finished, delete all nodes where m_thing is still nullptr. These
+@@ -239,11 +246,13 @@ msecnode_t *P_CreateSecNodeList(AActor *thing, double radius, msecnode_t *sector
+ 		node = node->m_tnext;
+ 	}
+ 
++	if (!restricted)
++	{
+ 	FBoundingBox box(thing->X(), thing->Y(), radius);
+ 	FBlockLinesIterator it(box);
+ 	line_t *ld;
+ 
+-	while (!restricted && (ld = it.Next()))
++	while ((ld = it.Next()))
+ 	{
+ 		if (!box.inRange(ld) || box.BoxOnLineSide(ld) != -1)
+ 			continue;
+@@ -267,6 +276,7 @@ msecnode_t *P_CreateSecNodeList(AActor *thing, double radius, msecnode_t *sector
+ 		if (ld->backsector)
+ 			sector_list = P_AddSecnode(ld->backsector, thing, sector_list, ld->backsector->*seclisthead);
+ 	}
++	}
+ 
+ 	// Add the sector of the (x,y) point to sector_list.
+ 
+diff --git a/src/p_tick.cpp b/src/p_tick.cpp
+index c115326..7cb5b0e 100644
+--- a/src/p_tick.cpp
++++ b/src/p_tick.cpp
+@@ -41,7 +41,9 @@
+ #include "g_levellocals.h"
+ #include "events.h"
+ #include "actorinlines.h"
++#include "m_random.h"
+ 
++EXTERN_CVAR (Bool, cl_capfps)
+ extern gamestate_t wipegamestate;
+ 
+ //==========================================================================
+@@ -52,6 +54,28 @@ extern gamestate_t wipegamestate;
+ // pauses sound effects and possibly music. If the ticker should not be
+ // paused, then it returns false but does not unpause anything.
+ //
++
++// BrutalZero: BZSYNC=<file> logs the state of play every tic, to compare two runs of a demo.
++extern int bz_waiting;	// p_mobj.cpp
++static void BZ_LogSync()
++{
++	const int waiting = bz_waiting; bz_waiting = 0;
++	static FILE *f = getenv("BZSYNC") ? fopen(getenv("BZSYNC"), "w") : nullptr;
++	if (f == nullptr) return;
++	AActor *p = players[consoleplayer].mo;
++	int alive = 0, hp = 0, others = 0; double mx = 0, my = 0, mz = 0;
++	TThinkerIterator<AActor> it; AActor *a;
++	while ((a = it.Next()))
++	{
++		if (!(a->flags3 & MF3_ISMONSTER)) { others++; continue; }
++		if (a->health > 0) { alive++; hp += a->health; }
++		mx += a->X(); my += a->Y(); mz += a->Z();
++	}
++	fprintf(f, "%d %.4f %.4f %.4f %.3f %d %d %d %.4f %.4f %.4f %u %d %d\n", level.maptime, p ? p->X() : 0, p ? p->Y() : 0, p ? p->Z() : 0,
++		p ? p->Angles.Yaw.Degrees : 0, p ? p->health : 0, alive, hp, mx, my, mz, FRandom::StaticSumSeeds(), others, waiting);
++	fflush(f);
++}
++
+ //==========================================================================
+ 
+ bool P_CheckTickerPaused ()
+@@ -139,7 +163,8 @@ void P_Ticker (void)
+ 	TThinkerIterator<AActor> it;
+ 	AActor *ac;
+ 
+-	while ((ac = it.Next()))
++	// BrutalZero: with one frame per tic nothing is interpolated, so skip the walk.
++	if (!cl_capfps) while ((ac = it.Next()))
+ 	{
+ 		ac->ClearInterpolation();
+ 	}
+@@ -173,4 +198,5 @@ void P_Ticker (void)
+ 		if (players[consoleplayer].mo->Vel.Length() > level.max_velocity) { level.max_velocity = players[consoleplayer].mo->Vel.Length(); }
+ 		level.avg_velocity += (players[consoleplayer].mo->Vel.Length() - level.avg_velocity) / level.maptime;
+ 	}
++	BZ_LogSync();
+ }
+diff --git a/src/posix/sdl/sdlvideo.cpp b/src/posix/sdl/sdlvideo.cpp
+index 8cae687..9d27f1a 100644
+--- a/src/posix/sdl/sdlvideo.cpp
++++ b/src/posix/sdl/sdlvideo.cpp
+@@ -436,9 +436,17 @@ void SDLFB::ResetSDLRenderer ()
+ 	{
+ 		Renderer = SDL_CreateRenderer (Screen, -1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_TARGETTEXTURE|
+ 										(vid_vsync ? SDL_RENDERER_PRESENTVSYNC : 0));
++		// BrutalZero: no GPU for this display? Take any renderer SDL has, then the plain surface.
+ 		if (!Renderer)
+-			return;
+-
++			Renderer = SDL_CreateRenderer (Screen, -1, 0);
++		if (!Renderer)
++		{
++			Printf ("No SDL renderer (%s), using the window surface\n", SDL_GetError());
++			UsingRenderer = false;
++		}
++	}
++	if (UsingRenderer)
++	{
+ 		SDL_SetRenderDrawColor(Renderer, 0, 0, 0, 255);
+ 
+ 		Uint32 fmt;
+@@ -474,6 +482,8 @@ void SDLFB::ResetSDLRenderer ()
+ 	else
+ 	{
+ 		Surface = SDL_GetWindowSurface (Screen);
++		if (Surface == NULL)
++			I_FatalError ("Could not open the display: %s", SDL_GetError());
+ 
+ 		if (Surface->format->palette == NULL)
+ 		{
+diff --git a/src/posix/videomodes.h b/src/posix/videomodes.h
+index b9df208..af2067f 100644
+--- a/src/posix/videomodes.h
++++ b/src/posix/videomodes.h
+@@ -38,6 +38,7 @@ static const struct
+ }
+ VideoModes[] =
+ {
++	{  320,  170 },	// CardputerZero panel
+ 	{  320,  200 },
+ 	{  320,  240 },
+ 	{  400,  225 },	// 16:9
+diff --git a/src/r_data/models/models.cpp b/src/r_data/models/models.cpp
+index da66d85..822d5fb 100644
+--- a/src/r_data/models/models.cpp
++++ b/src/r_data/models/models.cpp
+@@ -884,6 +884,8 @@ static void ParseModelDefLump(int Lump)
+ 
+ FSpriteModelFrame * FindModelFrame(const PClass * ti, int sprite, int frame, bool dropped)
+ {
++	if (SpriteModelFrames.Size() == 0) return nullptr;	// BrutalZero: no models or voxels at all, and this runs for every sprite
++
+ 	if (GetDefaultByType(ti)->hasmodel)
+ 	{
+ 		FSpriteModelFrame smf;
+diff --git a/src/scripting/thingdef_data.cpp b/src/scripting/thingdef_data.cpp
+index 8157e59..e277770 100644
+--- a/src/scripting/thingdef_data.cpp
++++ b/src/scripting/thingdef_data.cpp
+@@ -423,7 +423,7 @@ static FFlagDef MoreFlagDefs[] =
+ 	// [BB] New DECORATE network related flag defines here.
+ 	DEFINE_DUMMY_FLAG(NONETID, false),
+ 	DEFINE_DUMMY_FLAG(ALLOWCLIENTSPAWN, false),
+-	DEFINE_DUMMY_FLAG(CLIENTSIDEONLY, false),
++	DEFINE_FLAG2(MF8_BZCOSMETIC, CLIENTSIDEONLY, AActor, flags8),
+ 	DEFINE_DUMMY_FLAG(SERVERSIDEONLY, false),
+ };
+ 
+diff --git a/src/scripting/vm/vmexec.h b/src/scripting/vm/vmexec.h
+index bbc3fed..fc5521a 100644
+--- a/src/scripting/vm/vmexec.h
++++ b/src/scripting/vm/vmexec.h
+@@ -696,9 +696,7 @@ static int ExecScriptFunc(VMFrameStack *stack, VMReturn *ret, int numret)
+ 			{
+ 				try
+ 				{
+-					VMCycles[0].Unclock();
+ 					numret = static_cast<VMNativeFunction *>(call)->NativeCall(VM_INVOKE(reg.param + f->NumParam - b, b, returns, C, call->RegTypes));
+-					VMCycles[0].Clock();
+ 				}
+ 				catch (CVMAbortException &err)
+ 				{
+diff --git a/src/scripting/vm/vmframe.cpp b/src/scripting/vm/vmframe.cpp
+index 2593d1c..f3b8753 100644
+--- a/src/scripting/vm/vmframe.cpp
++++ b/src/scripting/vm/vmframe.cpp
+@@ -56,7 +56,7 @@ FString JitCaptureStackTrace(int framesToSkip, bool includeNativeFrames) { retur
+ void JitRelease() {}
+ #endif
+ 
+-cycle_t VMCycles[10];
++cycle_t VMCycles[10];	// BrutalZero: no longer filled in. It took two clock reads for every native call from a script
+ int VMCalls[10];
+ 
+ #if 0
+@@ -307,9 +307,7 @@ int VMNativeFunction::NativeScriptCall(VMFunction *func, VMValue *params, int nu
+ {
+ 	try
+ 	{
+-		VMCycles[0].Unclock();
+ 		numret = static_cast<VMNativeFunction *>(func)->NativeCall(VM_INVOKE(params, numparams, returns, numret, func->RegTypes));
+-		VMCycles[0].Clock();
+ 
+ 		return numret;
+ 	}
+@@ -570,11 +568,9 @@ int VMCall(VMFunction *func, VMValue *params, int numparams, VMReturn *results,
+ 			}
+ 			else
+ 			{
+-				VMCycles[0].Clock();
+ 
+ 				auto sfunc = static_cast<VMScriptFunction *>(func);
+ 				int numret = sfunc->ScriptCall(sfunc, params, numparams, results, numresults);
+-				VMCycles[0].Unclock();
+ 				return numret;
+ 			}
+ 		}
+diff --git a/src/sound/s_doomsound.cpp b/src/sound/s_doomsound.cpp
+index 2a88b0d..5a722bd 100644
+--- a/src/sound/s_doomsound.cpp
++++ b/src/sound/s_doomsound.cpp
+@@ -234,6 +234,8 @@ void S_Start()
+ //
+ //==========================================================================
+ 
++CVAR(Bool, snd_precacheaddons, true, CVAR_ARCHIVE)
++
+ void S_PrecacheLevel()
+ {
+ 	if (GSnd)
+@@ -256,6 +258,20 @@ void S_PrecacheLevel()
+ 		{
+ 			soundEngine->MarkUsed(snd);
+ 		}
++		// BrutalZero: and every sound the add-ons bring, so none is decoded in the middle of a fight.
++		if (snd_precacheaddons)
++		{
++			int marked = 0;
++			auto &sounds = soundEngine->GetSounds();
++			for (unsigned i = 1; i < sounds.Size(); i++)
++			{
++				if (sounds[i].lumpnum <= 0 || Wads.GetLumpFile(sounds[i].lumpnum) <= Wads.GetIwadNum()) continue;
++				sounds[i].bTentative = false;	// AddSoundLump never clears this, and CacheSound skips such sounds
++				soundEngine->MarkUsed(i);
++				marked++;
++			}
++			DPrintf(DMSG_NOTIFY, "Preloading %d add-on sounds\n", marked);
++		}
+ 		// Precache all extra sounds requested by this map.
+ 		for (auto snd : level.info->PrecacheSounds)
+ 		{
+diff --git a/src/swrenderer/drawers/r_draw_pal.cpp b/src/swrenderer/drawers/r_draw_pal.cpp
+index 89650b1..7ee7fa7 100644
+--- a/src/swrenderer/drawers/r_draw_pal.cpp
++++ b/src/swrenderer/drawers/r_draw_pal.cpp
+@@ -895,6 +895,20 @@ namespace swrenderer
+ 		const uint8_t *colormap = args.Colormap(args.Viewport());
+ 		const uint8_t *source = args.TexturePixels();
+ 		
++		if (args.HasHoles())
++		{
++			do
++			{
++				const uint8_t texel = source[frac >> FRACBITS];
++				if (texel != 0) *dest = colormap[texel];
++
++				dest += pitch;
++				frac += fracstep;
++
++			} while (--count);
++			return;
++		}
++
+ 		uint32_t dynlight = args.DynamicLight();
+ 		if (dynlight == 0)
+ 		{
+diff --git a/src/swrenderer/drawers/r_thread.cpp b/src/swrenderer/drawers/r_thread.cpp
+index 5e8e2cf..3b01cfa 100644
+--- a/src/swrenderer/drawers/r_thread.cpp
++++ b/src/swrenderer/drawers/r_thread.cpp
+@@ -102,15 +102,9 @@ void DrawerThreads::WaitForWorkers()
+ 	// Wait for workers to finish
+ 	auto queue = Instance();
+ 	std::unique_lock<std::mutex> end_lock(queue->end_mutex);
+-	if (!queue->end_condition.wait_for(end_lock, 5s, [&]() { return queue->tasks_left == 0; }))
+-	{
+-#ifdef WIN32
+-		PeekThreadedErrorPane();
+-#endif
+-		// Invoke the crash reporter so that we can capture the call stack of whatever the hung worker thread is doing
+-		int *threadCrashed = nullptr;
+-		*threadCrashed = 0xdeadbeef;
+-	}
++	// BrutalZero: no time limit. The launcher pauses the game (SIGSTOP) while you are at the home screen,
++	// and LZDoom took a pause of 5 seconds for a hung thread and crashed itself on purpose.
++	queue->end_condition.wait(end_lock, [&]() { return queue->tasks_left == 0; });
+ 	end_lock.unlock();
+ 
+ 	// Clean up
+diff --git a/src/swrenderer/r_renderthread.h b/src/swrenderer/r_renderthread.h
+index a17a497..f702ad0 100644
+--- a/src/swrenderer/r_renderthread.h
++++ b/src/swrenderer/r_renderthread.h
+@@ -63,6 +63,8 @@ namespace swrenderer
+ 		int X1 = 0;
+ 		int X2 = MAXWIDTH;
+ 		bool MainThread = false;
++		int FxPixels = 0;	// BrutalZero: effect pixels drawn in this slice, this frame
++		uint8_t FxCover[48][64];	// BrutalZero: how many layers of lying blood and debris each spot of the screen has
+ 
+ 		std::unique_ptr<RenderMemory> FrameMemory;
+ 		std::unique_ptr<RenderOpaquePass> OpaquePass;
+diff --git a/src/swrenderer/r_swrenderer.cpp b/src/swrenderer/r_swrenderer.cpp
+index 0a2dded..e8d0807 100644
+--- a/src/swrenderer/r_swrenderer.cpp
++++ b/src/swrenderer/r_swrenderer.cpp
+@@ -49,6 +49,7 @@
+ #include "drawers/r_draw_rgba.h"
+ #include "polyrenderer/poly_renderer.h"
+ #include "p_setup.h"
++#include "w_wad.h"
+ #include "g_levellocals.h"
+ 
+ // [BB] Use ZDoom's freelook limit for the software renderer.
+@@ -93,6 +94,8 @@ void FSoftwareRenderer::Init()
+ 	InitSWColorMaps();		
+ }
+ 
++CVAR(Bool, r_precacheaddons, true, CVAR_ARCHIVE)
++
+ void FSoftwareRenderer::PrecacheTexture(FTexture *tex, int cache)
+ {
+ 	bool isbgra = screen->IsBgra();
+@@ -163,6 +166,21 @@ void FSoftwareRenderer::Precache(uint8_t *texhitlist, TMap<PClassActor*, bool> &
+ 	}
+ 	delete[] spritelist;
+ 
++	// BrutalZero: load every sprite the add-ons bring (blood, gibs, explosions, weapons) now.
++	// Decoding them the first time they show up made the game stall in the middle of a fight.
++	if (r_precacheaddons)
++	{
++		for (int i = TexMan.NumTextures() - 1; i >= 0; i--)
++		{
++			FTexture *tex = TexMan.ByIndex(i);
++			if (tex != nullptr && tex->UseType == ETextureType::Sprite && tex->GetSourceLump() >= 0 &&
++				Wads.GetLumpFile(tex->GetSourceLump()) > Wads.GetIwadNum())
++			{
++				texhitlist[i] = FTextureManager::HIT_Sprite;
++			}
++		}
++	}
++
+ 	int cnt = TexMan.NumTextures();
+ 	for (int i = cnt - 1; i >= 0; i--)
+ 	{
+@@ -170,8 +188,13 @@ void FSoftwareRenderer::Precache(uint8_t *texhitlist, TMap<PClassActor*, bool> &
+ 	}
+ }
+ 
++// BrutalZero: time spent drawing the view (d_main.cpp)
++extern double bz_viewms;
++double BZ_Now ();
++
+ void FSoftwareRenderer::RenderView(player_t *player)
+ {
++	double bz_t0 = BZ_Now();
+ 	if (r_polyrenderer)
+ 	{
+ 		PolyRenderer::Instance()->Viewpoint = r_viewpoint;
+@@ -190,6 +213,7 @@ void FSoftwareRenderer::RenderView(player_t *player)
+ 	}
+ 
+ 	FCanvasTextureInfo::UpdateAll();
++	bz_viewms += BZ_Now() - bz_t0;
+ }
+ 
+ void FSoftwareRenderer::RemapVoxels()
+diff --git a/src/swrenderer/scene/r_opaque_pass.cpp b/src/swrenderer/scene/r_opaque_pass.cpp
+index 12e1ab2..769e90d 100644
+--- a/src/swrenderer/scene/r_opaque_pass.cpp
++++ b/src/swrenderer/scene/r_opaque_pass.cpp
+@@ -900,8 +900,12 @@ namespace swrenderer
+ 		for (auto p = sec->touching_renderthings; p != nullptr; p = p->m_snext)
+ 		{
+ 			auto thing = p->m_thing;
+-			if (SeenActors.find(thing) != SeenActors.end()) continue;
+-			SeenActors.insert(thing);
++			// BrutalZero: an actor in one sector only can't come up twice, and that is most of them.
++			auto only = thing->touching_rendersectors;
++			if (only == nullptr || only->m_tnext != nullptr)
++			{
++				if (!SeenActors.insert(thing).second) continue;
++			}
+ 			//if (thing->validcount == validcount) continue;
+ 			//thing->validcount = validcount;
+ 
+@@ -941,7 +945,7 @@ namespace swrenderer
+ 				ThingSprite sprite;
+ 				int spritenum = thing->sprite;
+ 				bool isPicnumOverride = thing->picnum.isValid();
+-				FSpriteModelFrame *modelframe = isPicnumOverride ? nullptr : FindModelFrame(thing->GetClass(), spritenum, thing->frame, !!(thing->flags & MF_DROPPED));
++				FSpriteModelFrame *modelframe = (isPicnumOverride || !r_modelscene || !r_models_carmack) ? nullptr : FindModelFrame(thing->GetClass(), spritenum, thing->frame, !!(thing->flags & MF_DROPPED));
+ 				if (r_modelscene && r_models_carmack && modelframe && (thing->Pos() - Thread->Viewport->viewpoint.Pos).LengthSquared() < model_distance_cull)
+ 				{
+ 					DVector3 pos = thing->InterpolatedPosition(Thread->Viewport->viewpoint.TicFrac);
+@@ -1096,7 +1100,11 @@ namespace swrenderer
+ 			else
+ 			{
+ 				auto &viewpoint = Thread->Viewport->viewpoint;
+-				DAngle sprangle = thing->GetSpriteAngle((sprite.pos - viewpoint.Pos).Angle(), viewpoint.TicFrac);
++				// BrutalZero: most sprites (blood, gibs, pickups) look the same from every side, so skip the arctangent
++				const spriteframe_t &sprframe = SpriteFrames[sprdef->spriteframes + thing->frame];
++				bool rotates = sprframe.Flip != 0;
++				for (int i = 1; i < 16 && !rotates; i++) rotates = sprframe.Texture[i] != sprframe.Texture[0];
++				DAngle sprangle = rotates ? thing->GetSpriteAngle((sprite.pos - viewpoint.Pos).Angle(), viewpoint.TicFrac) : DAngle(0.);
+ 				bool flipX;
+ 
+ 				FTextureID tex = sprdef->GetSpriteFrame(thing->frame, -1, sprangle, &flipX, !!(thing->renderflags & RF_SPRITEFLIP));
+diff --git a/src/swrenderer/scene/r_scene.cpp b/src/swrenderer/scene/r_scene.cpp
+index 74d00c1..3528a3d 100644
+--- a/src/swrenderer/scene/r_scene.cpp
++++ b/src/swrenderer/scene/r_scene.cpp
+@@ -67,7 +67,7 @@ EXTERN_CVAR(Bool, r_shadercolormaps)
+ EXTERN_CVAR(Int, r_clearbuffer)
+ EXTERN_CVAR(Int, r_debug_draw)
+ 
+-CVAR(Int, r_scene_multithreaded, 0, 0);
++CVAR(Int, r_scene_multithreaded, 4, CVAR_ARCHIVE | CVAR_GLOBALCONFIG);
+ CVAR(Bool, r_models, true, CVAR_ARCHIVE | CVAR_GLOBALCONFIG);
+ CVAR(Bool, r_models_carmack, false, CVAR_ARCHIVE | CVAR_GLOBALCONFIG);
+ 
+@@ -252,15 +252,9 @@ namespace swrenderer
+ 			using namespace std::chrono_literals;
+ 			std::unique_lock<std::mutex> end_lock(end_mutex);
+ 			finished_threads++;
+-			if (!end_condition.wait_for(end_lock, 5s, [&]() { return finished_threads == Threads.size(); }))
+-			{
+-#ifdef WIN32
+-				PeekThreadedErrorPane();
+-#endif
+-				// Invoke the crash reporter so that we can capture the call stack of whatever the hung worker thread is doing
+-				int *threadCrashed = nullptr;
+-				*threadCrashed = 0xdeadbeef;
+-			}
++			// BrutalZero: no time limit. The launcher pauses the game (SIGSTOP) while you are at the home screen,
++			// and LZDoom took a pause of 5 seconds for a hung thread and crashed itself on purpose.
++			end_condition.wait(end_lock, [&]() { return finished_threads == Threads.size(); });
+ 			finished_threads = 0;
+ 		}
+ 
+@@ -272,6 +266,8 @@ namespace swrenderer
+ 	void RenderScene::RenderThreadSlice(RenderThread *thread)
+ 	{
+ 		thread->DrawQueue->Clear();
++		thread->FxPixels = 0;
++		memset(thread->FxCover, 0, sizeof(thread->FxCover));
+ 		thread->FrameMemory->Clear();
+ 		thread->Clip3D->Cleanup();
+ 		thread->Clip3D->ResetClip(); // reset clips (floor/ceiling)
+diff --git a/src/swrenderer/things/r_sprite.cpp b/src/swrenderer/things/r_sprite.cpp
+index 396e853..f874743 100644
+--- a/src/swrenderer/things/r_sprite.cpp
++++ b/src/swrenderer/things/r_sprite.cpp
+@@ -1,3 +1,4 @@
++#include "actorinlines.h"
+ //-----------------------------------------------------------------------------
+ //
+ // Copyright 1993-1996 id Software
+@@ -70,6 +71,13 @@
+ EXTERN_CVAR(Bool, r_fullbrightignoresectorcolor)
+ EXTERN_CVAR(Bool, gl_light_sprites)
+ 
++// BrutalZero: the effect governor's knobs (d_main.cpp scales the budget)
++CVAR(Float, r_fxbudget, 1.5f, CVAR_ARCHIVE)		// effect pixels per frame, in screens. 0 = no limit
++CVAR(Float, r_fxmaxcover, 0.35f, CVAR_ARCHIVE)	// skip one effect sprite that hides more of the screen. 0 = no limit
++CVAR(Float, r_fxnear, 72.f, CVAR_ARCHIVE)		// hide effects closer than this, unless they are tiny
++CVAR(Int, r_fxlayers, 3, CVAR_ARCHIVE)			// layers of lying blood and debris on any spot. 0 = no limit
++extern float r_fxscale;
++
+ namespace swrenderer
+ {
+ 	void RenderSprite::Project(RenderThread *thread, AActor *thing, const DVector3 &pos, FTexture *tex, const DVector2 &spriteScale, int renderflags, WaterFakeSide fakeside, F3DFloor *fakefloor, F3DFloor *fakeceiling, sector_t *current_sector, int spriteshade, bool foggy, FDynamicColormap *basecolormap, bool isSpriteShadow)
+@@ -171,6 +179,42 @@ namespace swrenderer
+ 		if ((x2 < renderportal->WindowLeft || x2 <= x1))
+ 			return;
+ 
++		if (r_fxbudget > 0 && BZ_IsLooks(thing))
++		{
++			// The BSP hands sprites over front to back, so the nearest effects win.
++			double top = clamp(viewport->CenterY - (gzt - viewport->viewpoint.Pos.Z) * viewport->InvZtoScale / tz, 0., (double)viewheight);
++			double bot = clamp(viewport->CenterY - (gzb - viewport->viewpoint.Pos.Z) * viewport->InvZtoScale / tz, 0., (double)viewheight);
++			double height = MAX(bot - top, 1.);
++			double screen = (double)viewwidth * viewheight;
++			// Blood puddles pile up ten deep where a group dies. One that lies wholly on spots which
++			// already have r_fxlayers of them doesn't show, so leave it out.
++			const int layers = r_fxscale < 0.3f ? (r_fxlayers + 1) / 2 : *r_fxlayers;	// one less in a heavy fight
++			if (layers > 0 && thing->Vel.isZero() && thing->Z() <= thing->floorz + 1)
++			{
++				int cx1 = clamp(MAX<int>(x1, thread->X1) * 64 / viewwidth, 0, 63), cx2 = clamp((MIN<int>(x2, thread->X2) - 1) * 64 / viewwidth, cx1, 63);
++				int cy1 = clamp(int(top * 48 / viewheight), 0, 47), cy2 = clamp(int((bot - 0.5) * 48 / viewheight), cy1, 47);
++				bool shows = false;
++				for (int y = cy1; y <= cy2 && !shows; y++) for (int x = cx1; x <= cx2; x++) if (thread->FxCover[y][x] < layers) { shows = true; break; }
++				if (!shows)
++					return;
++				for (int y = cy1; y <= cy2; y++) for (int x = cx1; x <= cx2; x++) if (thread->FxCover[y][x] < 255) thread->FxCover[y][x]++;
++			}
++			else
++			{
++			if (r_fxmaxcover > 0 && (MIN(x2, viewwidth) - MAX(x1, 0)) * height > screen * r_fxmaxcover)
++				return;
++			// Right at the camera a blood drop is a wall of blocks: hide it, but keep small things like casings.
++			if (tz < r_fxnear && (MIN(x2, viewwidth) - MAX(x1, 0)) * height > screen * 0.02)
++				return;
++			int area = int((MIN<int>(x2, thread->X2) - MAX<int>(x1, thread->X1)) * height);
++			if (area <= 0)
++				return;
++			if (thread->FxPixels + area > screen * r_fxbudget * r_fxscale * (thread->X2 - thread->X1) / viewwidth)
++				return;
++			thread->FxPixels += area;
++			}
++		}
++
+ 		xscale = spriteScale.X * xscale / tex->Scale.X;
+ 		fixed_t iscale = (fixed_t)(FRACUNIT / xscale); // Round towards zero to avoid wrapping in edge cases
+ 
+diff --git a/src/swrenderer/viewport/r_spritedrawer.cpp b/src/swrenderer/viewport/r_spritedrawer.cpp
+index 7647d67..407a9d9 100644
+--- a/src/swrenderer/viewport/r_spritedrawer.cpp
++++ b/src/swrenderer/viewport/r_spritedrawer.cpp
+@@ -81,6 +81,32 @@ namespace swrenderer
+ 
+ 		int pixelsize = viewport->RenderTarget->IsBgra() ? 4 : 1;
+ 
++		// BrutalZero: a fence or a blood spatter has dozens of short runs in a column, and each one
++		// became a drawing command of its own. Draw the column in one go and skip the holes.
++		if (!unmasked && !sprflipvert && iscale > 0 && spryscale > 0 && dynlightcolor == 0 && !viewport->RenderTarget->IsBgra() &&
++			colfunc == &SWPixelFormatDrawers::DrawColumn && span[0].Length != 0 && span[1].Length != 0 && span[2].Length != 0)
++		{
++			const FTexture::Span *last = span + 2;
++			while (last[1].Length != 0) last++;
++			const int bottom = last->TopOffset + last->Length;
++
++			dc_yl = MAX<int>((int)(sprtopscreen + spryscale * span->TopOffset + 0.5), mceilingclip[dc_x]);
++			dc_yh = MIN<int>((int)(sprtopscreen + spryscale * bottom + 0.5), MIN<int>(viewport->RenderTarget->GetHeight(), mfloorclip[dc_x])) - 1;
++			if (dc_yl <= dc_yh)
++			{
++				fixed_t maxfrac = (bottom << FRACBITS) - 1;
++				dc_texturefrac = clamp<fixed_t>(FLOAT2FIXED((dc_yl + 0.5 - sprtopscreen) / spryscale), 0, maxfrac);
++				dc_source = column;
++				dc_source2 = nullptr;
++				SetDest(viewport, dc_x, dc_yl);
++				dc_count = MIN(dc_yh - dc_yl + 1, (maxfrac - dc_texturefrac + dc_iscale - 1) / dc_iscale);
++				dc_holes = true;
++				if (dc_count > 0) (thread->Drawers(dc_viewport)->*colfunc)(*this);
++				dc_holes = false;
++			}
++			return;
++		}
++
+ 		while (span->Length != 0)
+ 		{
+ 			const int length = span->Length;
+diff --git a/src/swrenderer/viewport/r_spritedrawer.h b/src/swrenderer/viewport/r_spritedrawer.h
+index f6a3aae..ae98614 100644
+--- a/src/swrenderer/viewport/r_spritedrawer.h
++++ b/src/swrenderer/viewport/r_spritedrawer.h
+@@ -64,6 +64,7 @@ namespace swrenderer
+ 		fixed_t DestAlpha() const { return dc_destalpha; }
+ 		
+ 		uint32_t DynamicLight() const { return dynlightcolor; }
++		bool HasHoles() const { return dc_holes; }	// BrutalZero: skip texels of color 0
+ 
+ 		bool DrawerNeedsPalInput() const { return drawer_needs_pal_input; }
+ 		RenderViewport *Viewport() const { return dc_viewport; }
+@@ -101,6 +102,7 @@ namespace swrenderer
+ 		uint32_t dc_srccolor_bgra = 0;
+ 		
+ 		uint32_t dynlightcolor = 0;
++		bool dc_holes = false;
+ 
+ 		typedef void(SWPixelFormatDrawers::*SpriteDrawerFunc)(const SpriteDrawerArgs &args);
+ 		SpriteDrawerFunc colfunc;

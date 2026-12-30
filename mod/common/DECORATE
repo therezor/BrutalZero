@@ -1,0 +1,273 @@
+// BrutalZero add-on for BDLite 1.2: more soldiers, lighter effects.
+
+// ---- Soldiers instead of demons ------------------------------------------
+// BDLite's own soldiers take most demon spots. The weights are: 5 = common.
+actor BZ_Imp : RandomSpawner replaces DoomImp
+{ DropItem "BdZombieMan" 255 5 DropItem "BdShotgunGuy" 255 2 DropItem "BdImp" 255 1 }
+actor BZ_Demon : RandomSpawner replaces Demon
+{ DropItem "BdZombieMan" 255 3 DropItem "BdShotgunGuy" 255 3 DropItem "BdDemon" 255 1 }
+actor BZ_Spectre : RandomSpawner replaces Spectre
+{ DropItem "BdZombieMan" 255 3 DropItem "BdShotgunGuy" 255 3 DropItem "BdSpectre" 255 1 }
+actor BZ_LostSoul : RandomSpawner replaces LostSoul
+{ DropItem "BdZombieMan" 255 5 DropItem "BdLostSoul" 255 1 }
+actor BZ_Cacodemon : RandomSpawner replaces Cacodemon
+{ DropItem "BdShotgunGuy" 255 3 DropItem "BdCommando" 255 2 DropItem "BdCacodemon" 255 1 }
+actor BZ_HellKnight : RandomSpawner replaces HellKnight
+{ DropItem "BdCommando" 255 4 DropItem "BdHellKnight" 255 1 }
+actor BZ_Baron : RandomSpawner replaces BaronOfHell
+{ DropItem "BdCommando" 255 3 DropItem "BdHellBaron" 255 1 }
+actor BZ_Revenant : RandomSpawner replaces Revenant
+{ DropItem "BdCommando" 255 3 DropItem "BdShotgunGuy" 255 2 DropItem "BdRevenant" 255 1 }
+actor BZ_Mancubus : RandomSpawner replaces Fatso
+{ DropItem "BdCommando" 255 3 DropItem "BdMancubus" 255 1 }
+actor BZ_Arachnotron : RandomSpawner replaces Arachnotron
+{ DropItem "BdCommando" 255 3 DropItem "BdArachnotron" 255 1 }
+actor BZ_Pain : RandomSpawner replaces PainElemental
+{ DropItem "BdCommando" 255 1 }
+// BDLite turns these soldiers into corpses. Bring them back alive.
+actor BZ_SS : RandomSpawner replaces WolfensteinSS
+{ DropItem "BdZombieMan" 255 3 DropItem "BdShotgunGuy" 255 1 }
+
+// ---- Lighter smoke --------------------------------------------------------
+// Smoke is large, see-through and lasts about 2 s, so it stacks up fast.
+actor BZ_MiniSmoke : ExplosionSmoke replaces MiniSmoke
+{
+	Speed 1
+	Scale 0.4
+	Alpha 0.25
+	States
+	{
+	Spawn:
+		TNT1 A 0 A_Jump(128, "Null")
+		SMK3 CEGIKM 2 A_FadeOut(0.03)
+		Stop
+	}
+}
+actor BZ_ExplosionSmoke : ExplosionSmoke replaces ExplosionSmoke
+{
+	Scale 0.8
+	Alpha 0.3
+	States
+	{
+	Spawn:
+		TNT1 A 0 A_Jump(100, "Null")
+		SMK3 BCDEFGHIJKLM 2 A_FadeOut(0.02)
+		Stop
+	}
+}
+actor BZ_HeavySmoke : ExplosionSmoke replaces HeavyExplosionSmoke
+{
+	Scale 1.0
+	Alpha 0.3
+	States
+	{
+	Spawn:
+		SMO2 AAAAAAAAAAAAAAA 2 A_FadeOut(0.02)
+		Stop
+	}
+}
+
+// ---- Cheaper fires, sparks and tracers -------------------------------------
+// BDLite's burning barrels smoke all the time, seen or not: 50 of them kept
+// 1900 smoke puffs alive. These only burn while you can see them.
+actor BZ_BurningBarrel : BurningBarrel1 replaces BurningBarrel
+{
+	States
+	{
+	Spawn:
+		TNT1 A 0 A_CheckSight("Unseen")
+		TNT1 A 0 A_CustomMissile("BlackSmoke", 38, 0, random(40, 180), 2, random(60, 120))
+		TNT1 A 0 A_CustomMissile("RealFlameTrailsSmallLong", 38, 0, random(40, 180), 2, random(50, 130))
+		BURB A 3 Bright A_SpawnItem("RedFlare3", 0, 42)
+		TNT1 A 0 A_CustomMissile("RealFlameTrailsSmallLong", 38, 0, random(40, 180), 2, random(50, 130))
+		TNT1 A 0 A_CustomMissile("FlameBallBarrel", 35, 0, random(0, 140), 2, random(0, 160))
+		BURB A 4 Bright A_SpawnItem("RedFlare3", 0, 46)
+		TNT1 A 0 A_CustomMissile("RealFlameTrailsSmallLong", 30, 0, random(0, 360), 2, random(50, 130))
+		TNT1 A 0 A_PlaySound("world/burning")
+		TNT1 A 0 A_SpawnItem("BurningBarrelDamage", 0, 42)
+		BURB A 4 Bright A_SpawnItem("RedFlare3", 0, 40)
+		Loop
+	Unseen:
+		BURB A 7 Bright
+		TNT1 A 0 A_SpawnItem("BurningBarrelDamage", 0, 42)
+		Goto Spawn
+	}
+}
+actor BZ_BlackSmoke : BlackSmoke replaces BlackSmoke
+{
+	Alpha 0.6
+	States
+	{
+	Spawn:
+		TNT1 A 5
+		SMK1 KKKKKKKKKKKKKKKK 3 A_FadeOut(0.03)
+		Stop
+	}
+}
+actor BZ_Ricochet : Ricochet replaces Ricochet
+{
+	States
+	{
+	Spawn:
+		TNT1 A 0
+		TNT1 A 0 A_CheckFloor("SpawnFloor")
+		TNT1 A 0 A_SpawnItemEx("DetectFloorBullet", 0, 0, 0, 0, 0, 0, 0, SXF_NOCHECKPOSITION, 0)
+		TNT1 A 0 A_SpawnItemEx("DetectCeilBullet", 0, 0, 0, 0, 0, 0, 0, SXF_NOCHECKPOSITION, 0)
+		TNT1 A 0 A_PlaySound("impacts/ricochet")
+		TNT1 A 0 A_CheckSight("Null")
+		TNT1 AAAA 0 A_CustomMissile("SparkX", 2, 0, random(0, 360), 2, random(0, 360))
+		TNT1 A 0 A_CustomMissile("SmokeTrail", 2, 0, random(0, 360), 2, random(0, 360))
+		TNT1 A 0 A_SpawnItem("YellowFlareSmall", 0)
+		TNT1 A 0 A_Jump(192, "Spark2", "Spark3", "Spark4")
+		IPF2 AB 2 Bright
+		Stop
+	Spark2:
+		IPF2 CD 2 Bright
+		Stop
+	Spark3:
+		IPF2 EF 2 Bright
+		Stop
+	Spark4:
+		IPF2 GH 2 Bright
+		Stop
+	SpawnFloor:
+		TNT1 A 2
+		TNT1 A 0 A_SpawnItemEx("DetectFloorBullet", 0, 0, 5, 0, 0, 0, 0, SXF_NOCHECKPOSITION, 0)
+		TNT1 A 0 A_PlaySound("impacts/ricochet")
+		TNT1 A 0 A_CheckSight("Null")
+		TNT1 AAAA 0 A_CustomMissile("SparkX", 2, 0, random(0, 360), 2, random(30, 160))
+		TNT1 A 0 A_SpawnItem("YellowFlareSmall", 0)
+		IPF2 GH 2 Bright
+		TNT1 A 0 A_CustomMissile("SmokeTrail", 2, 0, random(0, 360), 2, random(30, 160))
+		Stop
+	}
+}
+// A fast projectile checks for walls every "radius" units, so a radius of 2
+// meant 128 checks per tic. The player's tracers are only for show.
+actor BZ_Tracer : Tracer replaces Tracer { Radius 8 }
+actor BZ_MinigunTracer : MinigunTracer replaces MinigunTracer { Radius 8 }
+actor BZ_MonsterTracer : MonsterTracer replaces MonsterTracer { Radius 4 }
+actor BZ_ZombieManTracer : ZombieManTracer replaces ZombieManTracer { Radius 4 }
+
+// ---- Less blood in the air --------------------------------------------------
+// Kills still burst and paint the floor and walls. The cloud is thinner, so you
+// can see who shoots back on a 320x170 screen.
+actor BZ_BloodSmall : BdBloodSpawnerSmall replaces BdBloodSpawnerSmall
+{
+	States
+	{
+	Spawn:
+		TNT1 A 0 NoDelay A_PlaySound("misc/xdeath4")
+		TNT1 AAAA 0 A_SpawnProjectile("BdFlyingBloodTrailWeak", 15, 0, random(0, 360), CMF_AIMDIRECTION, random(0, -160))
+		TNT1 AAAAAAAA 0 A_SpawnProjectile("BdFlyingBloodTrail", 0, 0, random(0, 360), CMF_AIMDIRECTION, random(0, -360))
+		TNT1 AA 0 A_SpawnProjectile("BdFlyingBloodSmall", 0, 0, random(0, 360), CMF_AIMDIRECTION, random(0, -160))
+		Stop
+	}
+}
+actor BZ_BloodMed : BdBloodSpawnerMed replaces BdBloodSpawnerMed
+{
+	States
+	{
+	Spawn:
+		TNT1 A 0 NoDelay A_PlaySound("misc/xdeath4")
+		TNT1 AAAAAAAAA 0 A_SpawnProjectile("BdFlyingBloodTrailWeak", 15, 0, random(0, 360), CMF_AIMDIRECTION, random(0, -160))
+		TNT1 AAAAAAAA 0 A_SpawnProjectile("BdFlyingBloodTrail", 0, 0, random(0, 360), CMF_AIMDIRECTION, random(0, -360))
+		TNT1 AAAAA 0 A_SpawnProjectile("BdFlyingBlood", 0, 0, random(0, 360), CMF_AIMDIRECTION, random(0, -160))
+		Stop
+	}
+}
+actor BZ_BloodLarge : BdBloodSpawnerLarge replaces BdBloodSpawnerLarge
+{
+	States
+	{
+	Spawn:
+		TNT1 A 0 NoDelay A_PlaySound("misc/xdeath4")
+		TNT1 AAAAAAAAAAAA 0 A_SpawnProjectile("BdFlyingBloodTrailStrong", 15, 0, random(0, 360), CMF_AIMDIRECTION, random(0, -160))
+		TNT1 AAAAAAAAAAAA 0 A_SpawnProjectile("BdFlyingBloodTrail", 0, 0, random(0, 360), CMF_AIMDIRECTION, random(0, -360))
+		TNT1 AAAAAAAA 0 A_SpawnProjectile("BdFlyingBlood", 0, 0, random(0, 360), CMF_AIMDIRECTION, random(0, -160))
+		TNT1 AAAAAAAA 0 A_SpawnProjectile("BdFlyingBloodSlow", 0, 0, random(0, 360), CMF_AIMDIRECTION, random(0, -160))
+		Stop
+	}
+}
+
+// Gibs: a trail half as often, and fewer puddles where they land. A rocket into a crowd throws
+// some 250 lumps and guts. Their puddles lie ten deep, so half of them were never seen.
+actor BZ_BloodLump : BdBloodLump replaces BdBloodLump
+{
+	States
+	{
+	Spawn:
+		TNT1 A 0 NoDelay A_JumpIf(waterlevel >= 1, "Underwater")
+	Fly:
+		BLOD A 4 A_SpawnProjectile("BdFlyingBloodTrail", 0, 0, random(0, 360), CMF_AIMDIRECTION, random(0, -360))
+		BLOD A 4
+		loop
+	Death:
+		TNT1 A 0 A_Jump(128, "Splash")
+		TNT1 A 0 A_SpawnItem("BdBloodSpot", 0, 0, 0, 1)
+	Splash:
+		XDT1 EFGHIJKL 5
+		stop
+	}
+}
+
+actor BZ_BloodLumpBone : BdBloodLumpBone replaces BdBloodLumpBone
+{
+	States
+	{
+	Spawn:
+		TNT1 A 0 NoDelay A_JumpIf(waterlevel >= 1, "Underwater")
+		TNT1 A 0 A_Jump(128, "AltSpawn")
+	Fly:
+		XME1 A 4 A_SpawnProjectile("BdFlyingBloodTrail", 0, 0, random(0, 360), CMF_AIMDIRECTION, random(0, -360))
+		XME1 BCD 4
+		loop
+	Death:
+		TNT1 A 0 A_Jump(128, "NoPuddle")
+		TNT1 A 0 A_SpawnItem("BdBloodSpot", 0, 0, 0, 1)
+	NoPuddle:
+		TNT1 A 0 A_Jump(128, "AltDeath")
+		XME1 E 1
+		goto Lying
+	AltSpawn:
+		XME3 A 2 A_SpawnProjectile("BdFlyingBloodTrail", 0, 0, random(0, 360), CMF_AIMDIRECTION, random(0, -360))
+		XME3 BCD 2
+		XME3 E 2 A_SpawnProjectile("BdFlyingBloodTrail", 0, 0, random(0, 360), CMF_AIMDIRECTION, random(0, -360))
+		XME3 FGH 2
+		loop
+	AltDeath:
+		XME3 I 1
+		goto Lying
+	}
+}
+
+actor BZ_GibGut : BdGibGut replaces BdGibGut
+{
+	States
+	{
+	Fly:
+		TNT1 A 0 A_Jump(256, "Gut1", "Gut2", "Gut3")
+	Gut1:
+		GUTS A 2 A_SpawnProjectile("BdFlyingBloodTrail", 0, 0, random(0, 360), CMF_AIMDIRECTION, random(0, -360))
+		GUTS AAA 2 A_SetRoll(roll + user_rotationspeed)
+		loop
+	Gut2:
+		GUTS C 2 A_SpawnProjectile("BdFlyingBloodTrail", 0, 0, random(0, 360), CMF_AIMDIRECTION, random(0, -360))
+		GUTS CCC 2 A_SetRoll(roll + user_rotationspeed)
+		loop
+	Gut3:
+		GUTS I 2 A_SpawnProjectile("BdFlyingBloodTrail", 0, 0, random(0, 360), CMF_AIMDIRECTION, random(0, -360))
+		GUTS III 2 A_SetRoll(roll + user_rotationspeed)
+		loop
+	Death:
+		TNT1 A 0 A_SpawnItem("BdBloodSpot", 0, 0, 0, 1)
+		TNT1 A 0 A_SpawnItem("Blood", 0, 5)
+		TNT1 A 0 A_SetRoll(0)
+		TNT1 A 0 A_Jump(128, "AltDeath")
+		GUTS E 1
+		goto Lying
+	AltDeath:
+		GUTS F 1
+		goto Lying
+	}
+}
