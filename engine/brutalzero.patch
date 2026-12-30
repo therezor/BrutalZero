@@ -75,6 +75,28 @@ index a04494b..92119e9 100644
  inline void AActor::ClearInterpolation()
  {
  	Prev = Pos();
+diff --git a/src/am_map.cpp b/src/am_map.cpp
+index f1d3356..4af850b 100644
+--- a/src/am_map.cpp
++++ b/src/am_map.cpp
+@@ -622,6 +622,7 @@ void FMapInfoParser::ParseAMColors(bool overlay)
+ // scale on entry
+ #define INITSCALEMTOF .2
+ // used by MTOF to scale from map-to-frame-buffer coords
++CVAR (Float, bz_mapwidth, 2200.f, CVAR_ARCHIVE)	// how many units of the level the map shows when it opens
+ static double scale_mtof = INITSCALEMTOF;
+ // used by FTOM to scale from frame-buffer-to-map coords (=1/scale_mtof)
+ static double scale_ftom;
+@@ -1398,7 +1399,8 @@ void AM_LevelInit ()
+ 	AM_clearMarks();
+ 
+ 	AM_findMinMaxBoundaries();
+-	scale_mtof = min_scale_mtof / 0.7;
++	// BrutalZero: not the whole level, but what lies around you. A level 20000 units wide is a smudge on 320 pixels.
++	scale_mtof = MAX<double>(min_scale_mtof / 0.7, bz_mapwidth > 0 ? SCREENWIDTH / bz_mapwidth : 0.);
+ 	if (scale_mtof > max_scale_mtof)
+ 		scale_mtof = min_scale_mtof;
+ 	scale_ftom = 1 / scale_mtof;
 diff --git a/src/bz_loading.h b/src/bz_loading.h
 new file mode 100644
 index 0000000..d9ac1e7

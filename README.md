@@ -13,6 +13,9 @@ Starter Pack, made to run at 30 fps or more on the M5Stack CardputerZero and to 
 - **Tight levels.** Each level was measured on the device; the ones with long open streets were left out.
 - **Easy to see.** Living enemies are drawn brighter than the room (`r_monsterlight`), haze hides the far end of a
   street, and enemies further than 900 units away neither notice you nor shoot (`bz_sight`).
+- **No long walks alone.** When nobody has been about for four seconds (`bz_company`), two or three soldiers from the
+  far end of the level come for you from round a corner. They are the level's own, so there are not more of them.
+  Where the start of a level is deserted, groups of them are posted on the ground around it.
 
 ## Controls
 
@@ -21,14 +24,15 @@ The left thumb moves, the right thumb does the rest from the keys around Space.
 | Left thumb | Key | Right thumb | Key |
 |---|---|---|---|
 | Forward, back | **F / X** | Fire | **Space** |
-| Turn | **Z / C** | Kick | **M** |
-| Strafe | **D / G** | Reload | **N** |
+| Turn | **Z / C** | Jump | **M** |
+| Strafe | **D / G** | Kick | **N** |
 | Guns, by kind | **1** to **7** | Throw a grenade | **B** |
+| | | Reload | **J** |
 | Map | **Tab** | Open, use | **Enter** |
 | Menu | **Esc** | Back to the last gun | **L** |
-| | | Next, previous gun | **K / J** |
+| | | Next, previous gun | **K / H** |
 | | | Turn around | **Backspace** |
-| | | Jump, pause | **H, P** |
+| | | Pause | **P** |
 | | | Save, load | **9, 0** |
 
 E, R, V and Q / T still open, reload, kick and change guns, for the left thumb.
@@ -36,7 +40,7 @@ E, R, V and Q / T still open, reload, kick and change guns, for the left thumb.
 - **Turning**: a tap turns 2 degrees, to aim at somebody far away. Holding the key builds up to full speed in a third of
   a second, and stays slower while you fire. `bz_easeturn 0` in the console brings back Doom's own two speeds.
 - You always run, and the game aims up and down for you.
-- With the map open you can walk on. **L / K** zoom it.
+- The map opens on what is around you, not on the whole level, and you can walk on. **L / K** zoom it, **J** shows all.
 - F, X, Z, C and Space also work in the menus. The Fn arrows move and strafe.
 - Easy and Normal cut the damage you take to 40 % and 70 %.
 
@@ -65,7 +69,7 @@ You start with the pistol. Press a number again for the next gun on that key.
 ## Install
 
 ```sh
-sudo apt install ./brutalzero_0.3.0_arm64.deb
+sudo apt install ./brutalzero_0.3.1_arm64.deb
 ```
 
 Saves and settings are in `~/.local/share/brutalzero`. Two files there change the game:

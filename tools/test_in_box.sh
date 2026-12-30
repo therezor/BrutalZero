@@ -29,8 +29,8 @@ for m in $MAPS; do
     if grep -aqi "^$m - " "$l" && [ "$f" -ge 120 ]; then ok "$(grep -ai "^$m - " "$l" | head -1 | tr -d '\r'): loaded in ${ms:-?} ms (search tree ${built:-?} ms), $f frames, exit $(cat "/tmp/$m.code")"
     else no "$m: $f frames"; tail -5 "$l"; fi
 done
-[ -f /home/t-map11/.local/share/brutalzero/brutalzero.ini ] || no "no settings written"
-su t-map11 -c "echo 'wait 40; quit' > ~/q.cfg; SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +menu_main +exec ~/q.cfg" > /tmp/menu.log 2>&1; grep -aqi "unknown command" /tmp/menu.log && no "menu does not open at start" || ok "opens on the menu"
+[ -f /home/t-map12/.local/share/brutalzero/brutalzero.ini ] || no "no settings written"
+su t-map12 -c "echo 'wait 40; quit' > ~/q.cfg; SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +menu_main +exec ~/q.cfg" > /tmp/menu.log 2>&1; grep -aqi "unknown command" /tmp/menu.log && no "menu does not open at start" || ok "opens on the menu"
 # What is on the panel, from the start to a new game begun on the menu. A plain file stands in for the panel.
 cat > /tmp/panel.pl <<'P'
 # panel.pl <file> <loading picture>: what the panel shows over time, one word for each kind of picture
@@ -45,7 +45,7 @@ P
 su t-map12 -c "head -c 108800 /dev/zero > ~/panel; echo 'wait 60; closemenu; map map12; wait 60; +left; wait 100; quit' > ~/p.cfg; perl /tmp/panel.pl ~/panel /usr/share/brutalzero/loading.565 > /tmp/seen & SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null LV_LINUX_FBDEV_DEVICE=~/panel timeout 60 $R/bin/brutalzero +menu_main +exec ~/p.cfg > /tmp/panel.log 2>&1; rm ~/panel; sleep .3"
 seen=$(grep -v blank /tmp/seen | tr '\n' ' '); grep -aq "video driver evdev" /tmp/panel.log || no "SDL took a display: $(grep -a 'video driver' /tmp/panel.log)"
 case "$seen" in "start-up game "*"level-loading game "*moving*) ok "the panel shows: $seen";; *) no "the panel shows: $seen";; esac
-su t-map11 -c "echo 'wait 60; printinv; quit' > ~/i.cfg; SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +map map11 +exec ~/i.cfg" > /tmp/inv.log 2>&1
+su t-map12 -c "echo 'wait 60; printinv; quit' > ~/i.cfg; SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +map map12 +exec ~/i.cfg" > /tmp/inv.log 2>&1
 others=$(grep -oE "^ *(BZ_[A-Za-z0-9]+|Bd[A-Za-z0-9]*(gun|Gun|Rifle|BFG|Launcher|Chainsaw)) #" /tmp/inv.log | grep -vE "BZ_Pistol(Loaded)? #" | tr -d '\n')
 grep -q "BZ_Pistol #" /tmp/inv.log && [ -z "$others" ] && ok "a new game starts with the pistol and no other gun" || no "wrong first weapon: $others $(grep '#' /tmp/inv.log | tr -d '\n')"
 
@@ -67,21 +67,29 @@ done
 useradd -m t-keys
 sed -n '/^\[Doom.Bindings\]/,/^\[Doom.Automap/s/^[^=]*=\(.*\)/\1/p' /usr/share/brutalzero/brutalzero.ini | sort -u | grep -vE "^(pause|toggleconsole|menu_save|menu_load)$" | while read -r c; do case $c in +*) printf '%s; wait 2; -%s; wait 2; ' "$c" "${c#+}";; *) printf '%s; wait 2; ' "$c";; esac; done > /tmp/all.keys
 echo "god; notarget; give BZ_Rifle; give BZ_Shotgun; wait 3; use BZ_Rifle; wait 40; use BZ_Shotgun; wait 40; netevent lastgun; wait 40; +attack; wait 12; -attack; wait 20; +zoom; wait 3; -zoom; wait 60; printinv; currentpos; +right; wait 3; -right; wait 3; currentpos; +right; wait 20; -right; wait 3; currentpos; $(cat /tmp/all.keys) wait 5; quit" > /home/t-keys/k.cfg
-su t-keys -c "SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +map map11 +exec ~/k.cfg" > /tmp/keys.log 2>&1
+su t-keys -c "SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +map map12 +exec ~/k.cfg" > /tmp/keys.log 2>&1
 has() { sed -n "s/^ *$1 #[0-9]* (\([0-9]*\)\/.*/\1/p" /tmp/keys.log | tail -1; }
 [ "$(has BZ_RifleLoaded)" -lt 30 ] && [ "$(has BZ_ShotgunLoaded)" = 8 ] && ok "last gun: back from the shotgun to the rifle" || no "last gun: rifle $(has BZ_RifleLoaded) of 30, shotgun $(has BZ_ShotgunLoaded) of 8"
 [ "$(has GrenadeAmmo)" = 2 ] && ok "a grenade is thrown" || no "grenades: $(has GrenadeAmmo) of 3"
 grep -aqi "unknown command" /tmp/keys.log && no "a key does nothing: $(grep -ai 'unknown command' /tmp/keys.log | sort -u | tr '\n' ' ')" || ok "all keys do something"
 turns=$(perl -ne 'push @a, $1 if /angle: ([\d.]+)/; END { printf "%.1f %.0f", map { my $d = $a[$_] - $a[$_ + 1]; $d < 0 ? $d + 360 : $d } 0, 1 }' /tmp/keys.log)
 perl -e 'exit !($ARGV[0] > 1 && $ARGV[0] < 3.5 && $ARGV[1] > 75 && $ARGV[1] < 125)' $turns && ok "turning: a tap ${turns% *} degrees, held 20 tics ${turns#* }" || no "turning: tap and hold $turns degrees"
-# Settings of 0.2.2, with one key changed by their owner
-useradd -m t-old; o=/home/t-old/.local/share/brutalzero; mkdir -p $o
-printf '%s\n' "[GlobalSettings]" "snd_musicvolume=0.1" "" "[Doom.Bindings]" F=+forward M=+jump K=crouch S=menu_save L=menu_load R=+reload "" "[Doom.AutomapBindings]" F=am_togglefollow C=am_clearmarks "" > $o/brutalzero.ini; chown -R t-old /home/t-old
-for i in 1 2; do su t-old -c "echo 'wait 10; quit' > ~/q.cfg; SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +menu_main +exec ~/q.cfg" > /tmp/old.log 2>&1; [ $i = 1 ] && sed -i 's/^M=+altattack/M=+jump/' $o/brutalzero.ini; done
-lost=
-for w in "M=+jump" "K=crouch" "L=netevent lastgun" "B=+zoom" "9=menu_save" "R=+reload"; do grep -qxF "$w" $o/brutalzero.ini || lost="$lost [$w]"; done
-grep -qE "^(S=menu_save|F=am_togglefollow|C=am_clearmarks)$" $o/brutalzero.ini && lost="$lost [an old key stayed]"
-grep -q "^snd_musicvolume=0\.1000" $o/brutalzero.ini || lost="$lost [music volume]"    # written back as 0.10000000149
-[ -z "$lost" ] && ok "older settings get the new keys once, and keep what their owner changed" || no "older settings: $lost"
+# Settings of 0.2.2 and 0.3.0, with one key changed by their owner; and on the second start, one changed since
+older() {  # older <name> <lines of the key section>...
+    local u=t-$1 o=/home/t-$1/.local/share/brutalzero; shift; useradd -m $u; mkdir -p $o; [ $u = t-old3 ] && : > $o/.keys2
+    printf '%s\n' "[GlobalSettings]" "snd_musicvolume=0.1" "" "[Doom.ConsoleVariables]" "am_backcolor=6c 54 40" "am_wallcolor=12 34 56" "" "[Doom.Bindings]" F=+forward R=+reload K=crouch "$@" "" "[Doom.AutomapBindings]" F=am_togglefollow C=am_clearmarks "" > $o/brutalzero.ini; chown -R $u /home/$u
+    for i in 1 2; do su $u -c "echo 'wait 10; quit' > ~/q.cfg; SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +menu_main +exec ~/q.cfg" > /tmp/$u.log 2>&1; [ $i = 1 ] && sed -i 's/^B=+zoom/B=+altattack/' $o/brutalzero.ini; done
+    local lost=; for w in "M=+jump" "N=+altattack" "J=+reload" "H=weapprev" "K=crouch" "L=netevent lastgun" "B=+altattack" "9=menu_save" "R=+reload" "am_backcolor=00 00 00" "am_wallcolor=12 34 56"; do grep -qxF "$w" $o/brutalzero.ini || lost="$lost [$w]"; done
+    grep -qE "^(S=menu_save|F=am_togglefollow|C=am_clearmarks)$" $o/brutalzero.ini && lost="$lost [an old key stayed]"
+    grep -q "^snd_musicvolume=0\.1000" $o/brutalzero.ini || lost="$lost [music volume]"    # written back as 0.10000000149
+    [ -z "$lost" ]
+}
+older old2 M=+jump S=menu_save L=menu_load && older old3 M=+altattack N=+reload B=+zoom "L=netevent lastgun" J=weapprev H=+jump 9=menu_save 0=menu_load && ok "older settings get the new keys once, and keep what their owner changed" || no "older settings: $(grep -hE '^[A-Z0-9]=' /home/t-old[23]/.local/share/brutalzero/brutalzero.ini | tr '\n' ' ')"
+# On the first level the map itself has nobody near the start. Walk about for 25 s: some must have been met.
+useradd -m t-walk
+{ printf 'god; wait 10; '; for t in "left 11" "right 17" "left 26" "right 9" "left 22"; do set -- $t; printf '+forward; wait 40; +%s; wait %s; -%s; wait 35; +jump; wait 4; -jump; wait 30; +%s; wait 8; -%s; wait 40; -forward; echo LIST; currentpos; monster; ' $1 $2 $1 $1 $1; done; echo quit; } > /home/t-walk/w.cfg
+su t-walk -c "SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +skill 1 +map map11 +exec ~/w.cfg" > /tmp/walk.log 2>&1
+near=$(perl -ne 'if (/^LIST/) { $n = 0 } elsif (/position: \(([-\d.]+),([-\d.]+)/) { ($x, $y) = ($1, $2) } elsif (/^\w+ .*?\(([-\d.]+),\s*([-\d.]+)/) { $n++ if sqrt(($1 - $x) ** 2 + ($2 - $y) ** 2) < 900; $m = $n if $n > $m } END { print $m // 0 }' /tmp/walk.log)
+[ "$near" -ge 2 ] && ok "the first level is not empty: $near soldiers near at once" || no "the first level is empty ($near near)"
 apt-get remove -y -qq brutalzero > /dev/null 2>&1; [ -e /usr/lib/brutalzero ] || [ -e $d ] && no "files left after removal" || ok "removes cleanly"
 exit $bad

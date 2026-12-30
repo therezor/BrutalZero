@@ -1,0 +1,1 @@
+server float bz_company = 4;    // seconds without an enemy about until some come (ZSCRIPT)

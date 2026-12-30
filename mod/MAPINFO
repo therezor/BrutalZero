@@ -8,10 +8,13 @@ gameinfo
 	creditpage = "TITLEPIC"
 	infopage = "TITLEPIC"
 	titlemusic = "$MUSIC_DM2TTL"
-	dimcolor = "00 00 00"
-	dimamount = 0.35
+	dimcolor = "02 06 10"
+	dimamount = 0.55
+	menufontcolor_title = "GOLD"
+	menufontcolor_label = "WHITE"
+	menufontcolor_selection = "GOLD"
 	playerclasses = "BZ_Marine"
-	addeventhandlers = "BZ_LastGun"
+	addeventhandlers = "BZ_LastGun", "BZ_Company"
 }
 
 // Three skills made for a thumb keyboard: soldiers shoot instantly, so they hurt less.

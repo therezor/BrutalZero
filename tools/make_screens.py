@@ -52,7 +52,14 @@ def main(pack, iwad, mod, out):
     art = dict(wad_lumps(open(pack, "rb").read())); font = glyphs(dict(wad_lumps(open(iwad, "rb").read())))
     city = Image.open(io.BytesIO(art["INTER2"])).convert("RGB").crop((0, 22, 320, 192))
     red, dark, sand = (255, 70, 40), (120, 0, 0), (255, 214, 150)
-    city.save(f"{out}/TITLEPIC.png", optimize=True)
+    # By night, in dark blue: the menu's letters stand out against it, and so does the red name of the game
+    city.info.clear(); grey = city.convert("L")
+    night = lambda *k: Image.merge("RGB", [grey.point([int(top * (i / 255) ** 1.25) + low for i in range(256)]) for low, top in k])
+    # The menu shows Doom's own 256 colours, whose only dark blues are pure ones, and darkens the picture by half
+    blue = lambda k: [int(max(0, min(255, k(i / 255)))) for i in range(256)]
+    none = [0] * 256
+    Image.merge("RGB", [grey.point(c) for c in (none, none, blue(lambda v: 50 + v * 420))]).save(f"{out}/TITLEPIC.png", optimize=True)
+    city = night((4, 62), (8, 92), (18, 128))
     logo = Image.new("RGB", (190, 24), (255, 0, 255)); text(logo, font, "Brutal Doom", 4, 2, red, dark, wide=190)
     clear = logo.convert("RGBA"); clear.putdata([(0, 0, 0, 0) if c[:3] == (255, 0, 255) else c for c in clear.getdata()])
     file = io.BytesIO(); clear.save(file, "PNG"); d = file.getvalue()
@@ -63,7 +70,7 @@ def main(pack, iwad, mod, out):
     img.paste(shade, (0, 0), mask)
     text(img, font, "Brutal Doom", 16, 3, red, dark); text(img, font, "Hell on Earth", 46, 1, sand, (214, 130, 60))
     keys = [("F X", "Move"), ("Z C", "Turn"), ("D G", "Step aside"), ("1 - 7", "Guns"), ("Enter", "Open"),
-            ("Space", "Fire"), ("M", "Kick"), ("N", "Reload"), ("B", "Grenade"), ("L", "Last gun")]
+            ("Space", "Fire"), ("M", "Jump"), ("N", "Kick"), ("B", "Grenade"), ("J", "Reload")]
     plain = ImageFont.load_default_imagefont(); d = ImageDraw.Draw(img); d.fontmode = "1"
     for i, (k, what) in enumerate(keys):
         x, y = (26, 178)[i // 5], 74 + 13 * (i % 5)

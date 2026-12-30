@@ -14,11 +14,11 @@ fi
 
 mkdir -p "$HOMEDIR/saves"
 INI="$HOMEDIR/brutalzero.ini"
-[ -f "$INI" ] || { cp "$DATA/brutalzero.ini" "$INI"; : > "$HOMEDIR/.keys2"; }
-# 0.3.0 put the actions under the right thumb. Older settings get those keys once; a key you changed yourself stays.
-if [ ! -f "$HOMEDIR/.keys2" ]; then
+[ -f "$INI" ] || { cp "$DATA/brutalzero.ini" "$INI"; : > "$HOMEDIR/.keys3"; }
+# The keys changed in 0.3.0 and 0.3.1. Older settings get the new ones once; a key you changed yourself stays.
+if [ ! -f "$HOMEDIR/.keys3" ]; then
     if awk -f "$DATA/new_keys.awk" "$DATA/brutalzero.ini" "$INI" > "$INI.new" && [ -s "$INI.new" ]; then
-        cp "$INI" "$INI.old"; mv "$INI.new" "$INI"; : > "$HOMEDIR/.keys2"
+        cp "$INI" "$INI.old"; mv "$INI.new" "$INI"; rm -f "$HOMEDIR/.keys2"; : > "$HOMEDIR/.keys3"
     else rm -f "$INI.new"; fi
 fi
 

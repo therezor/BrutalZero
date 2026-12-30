@@ -1,0 +1,32 @@
+// The menus in white letters: Freedoom's red ones are hard to read on a small screen, whatever is behind them.
+DefaultListMenu
+{
+	Font "BigFont", "White"
+	LineSpacing 16
+}
+ListMenu "MainMenu"
+{
+	StaticPatch 94, 2, "M_DOOM"
+	Font "BigFont", "White"
+	Position 97, 68
+	TextItem "$MNU_NEWGAME", "n", "PlayerclassMenu"
+	TextItem "$MNU_OPTIONS", "o", "OptionsMenu"
+	TextItem "$MNU_LOADGAME", "l", "LoadGameMenu"
+	TextItem "$MNU_SAVEGAME", "s", "SaveGameMenu"
+	TextItem "$MNU_QUITGAME", "q", "QuitMenu"
+}
+ListMenu "EpisodeMenu"
+{
+	NetgameMessage "$NEWGAME"
+	Font "BigFont", "Gold"
+	StaticText 48, 38, "$MNU_EPISODE"
+	Font "BigFont", "White"
+	Position 48, 63
+}
+ListMenu "SkillMenu"
+{
+	Font "BigFont", "Gold"
+	StaticText 48, 38, "$MNU_CHOOSESKILL"
+	Font "BigFont", "White"
+	Position 48, 63
+}
