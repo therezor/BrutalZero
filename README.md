@@ -13,9 +13,8 @@ Starter Pack, made to run at 30 fps or more on the M5Stack CardputerZero and to 
 - **Tight levels.** Each level was measured on the device; the ones with long open streets were left out.
 - **Easy to see.** Living enemies are drawn brighter than the room (`r_monsterlight`), haze hides the far end of a
   street, and enemies further than 900 units away neither notice you nor shoot (`bz_sight`).
-- **No long walks alone.** When nobody has been about for four seconds (`bz_company`), two or three soldiers from the
-  far end of the level come for you from round a corner. They are the level's own, so there are not more of them.
-  Where the start of a level is deserted, groups of them are posted on the ground around it.
+- **No empty starts.** Where the start of a level is deserted, groups of its own far-away soldiers are posted on the
+  ground around it (`bz_company`). Nobody appears behind you later.
 
 ## Controls
 
@@ -69,7 +68,7 @@ You start with the pistol. Press a number again for the next gun on that key.
 ## Install
 
 ```sh
-sudo apt install ./brutalzero_0.3.1_arm64.deb
+sudo apt install ./brutalzero_0.3.2_arm64.deb
 ```
 
 Saves and settings are in `~/.local/share/brutalzero`. Two files there change the game:

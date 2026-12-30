@@ -1,7 +1,7 @@
 #!/bin/bash
 # The build itself, inside the box that build.sh starts.
 set -euo pipefail
-VERSION=0.3.1
+VERSION=0.3.2
 LZDOOM_COMMIT=4ce19a12164ebd6802b7fb2f94d700a6e736d0fb          # tag 3.88b
 B=$PWD/build DL=$PWD/build/downloads DATA=$PWD/build/data; mkdir -p "$DL" "$DATA"
 

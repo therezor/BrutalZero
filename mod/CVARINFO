@@ -1,1 +1,1 @@
-server float bz_company = 4;    // seconds without an enemy about until some come (ZSCRIPT)
+server bool bz_company = true;    // where the start of a level is deserted, some of its soldiers stand near it (ZSCRIPT)
