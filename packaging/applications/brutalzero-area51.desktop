@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Brutal Area 51
-Comment=Storm the desert base
-Exec=/usr/share/APPLaunch/bin/brutalzero area51
-Icon=share/images/brutalzero-area51.png
-Terminal=false

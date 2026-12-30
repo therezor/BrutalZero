@@ -1,5 +1,0 @@
-// Area 51: a military base in the desert, then the hangars below it
-map MAP01 "Restricted Area" { levelnum = 1 next = "MAP02" sky1 = "SKY1" fade = "10 14 20" music = "$MUSIC_RUNNIN" par = 600 }
-map MAP02 "The Hangars" { levelnum = 2 next = "EndTitle" sky1 = "SKY1" fade = "10 14 20" music = "$MUSIC_STALKS" par = 600 }
-clearepisodes
-episode MAP01 { name = "Area 51" }

@@ -1,4 +1,5 @@
-// BrutalZero add-on for BDLite 1.2: more soldiers, lighter effects.
+// BrutalZero add-on for BDLite 1.2: more soldiers, lighter effects, four more weapons.
+#include "WEAPONS"
 
 // ---- Soldiers instead of demons ------------------------------------------
 // BDLite's own soldiers take most demon spots. The weights are: 5 = common.
@@ -271,3 +272,11 @@ actor BZ_GibGut : BdGibGut replaces BdGibGut
 		goto Lying
 	}
 }
+
+// ---- Blood in the air ------------------------------------------------------
+// A big fight has 1600 specks of blood trailing through the air, each a missile that looked for walls and
+// people every tic. They fade within half a second, so these only drift.
+actor BZ_BloodTrail : BdFlyingBloodTrail replaces BdFlyingBloodTrail { +NOINTERACTION }
+actor BZ_BloodTrailWeak : BdFlyingBloodTrailWeak replaces BdFlyingBloodTrailWeak { +NOINTERACTION }
+actor BZ_BloodTrailStrong : BdFlyingBloodTrailStrong replaces BdFlyingBloodTrailStrong { +NOINTERACTION }
+actor BZ_BloodHit : BdBloodHitEffect replaces BdBloodHitEffect { +NOINTERACTION }

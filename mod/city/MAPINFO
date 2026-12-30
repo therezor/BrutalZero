@@ -1,7 +1,0 @@
-// Doom City's streets first, then Dark Covenant: its city park, then the rest of it
-map MAP01 "Night Streets" { levelnum = 1 next = "MAP03" sky1 = "SKY1" fade = "10 14 20" music = "$MUSIC_RUNNIN" par = 300 }
-map MAP03 "City Park" { levelnum = 3 next = "MAP02" sky1 = "SKY1" fade = "10 14 20" music = "$MUSIC_COUNTD" par = 600 }
-map MAP02 "The Outskirts" { levelnum = 2 next = "MAP04" sky1 = "SKY1" fade = "10 14 20" music = "$MUSIC_STALKS" par = 600 }
-map MAP12 "The Covenant" { levelnum = 12 next = "EndTitle" sky1 = "SKY1" fade = "10 14 20" music = "$MUSIC_THEDA2" par = 600 }
-clearepisodes
-episode MAP01 { name = "Brutal City" }

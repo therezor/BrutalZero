@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Brutal West
-Comment=Gunfights in a western town
-Exec=/usr/share/APPLaunch/bin/brutalzero west
-Icon=share/images/brutalzero-west.png
-Terminal=false

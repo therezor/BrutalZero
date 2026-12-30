@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Brutal City
-Comment=Street fights at night
-Exec=/usr/share/APPLaunch/bin/brutalzero city
-Icon=share/images/brutalzero-city.png
-Terminal=false

@@ -1,15 +1,18 @@
-# BrutalZero
+# Brutal Doom for the CardputerZero
 
-Brutal Doom for the M5Stack CardputerZero: [BDLite](https://github.com/davidxn/BDLite) 1.2 on a tuned
-LZDoom 3.88b, with maps that look like real places and enemies that are mostly human.
+[BDLite](https://github.com/davidxn/BDLite) 1.2 on a tuned LZDoom 3.88b, with fifteen levels of the Hell on Earth
+Starter Pack, made to run at 30 fps or more on the M5Stack CardputerZero and to be readable on its 320x170 screen.
 
-| Home screen | Maps | Setting |
+| Episode | Levels | Setting |
 |---|---|---|
-| **Brutal West** | A Fistful of Doom, 2 maps | Western town, desert pueblo. Every enemy is a gunman |
-| **Brutal Area 51** | Area 51, 2 maps | Desert base at night, then its hangars |
-| **Brutal City** | Doom City, then Dark Covenant, 12 maps | Night streets, a city park between tower blocks, then older fortress maps |
+| **Los Angeles** | 6 | Streets, offices, a depot and a subway in a burning city |
+| **Castle Wolfenstein** | 1 | Stone rooms, human enemies only |
+| **Mars Base** | 8 | Hangar, laboratories, a power plant |
 
-Demons become BDLite soldiers in about six of seven cases (`mod/common/DECORATE`).
+- **More people than monsters.** Demons become BDLite soldiers in about six of seven cases (`mod/DECORATE`).
+- **Tight levels.** Each level was measured on the device; the ones with long open streets were left out.
+- **Easy to see.** Living enemies are drawn brighter than the room (`r_monsterlight`), haze hides the far end of a
+  street, and enemies further than 900 units away neither notice you nor shoot (`bz_sight`).
 
 ## Controls
 
@@ -26,16 +29,47 @@ Demons become BDLite soldiers in about six of seven cases (`mod/common/DECORATE`
 You always run, and the game aims up and down for you. F, X, Z, C and Space also work in the menus.
 The Fn arrows move and strafe. Easy and Normal cut the damage you take to 40 % and 70 %.
 
+## Weapons
+
+Four were added to BDLite's own. Each lies beside a weapon of the map and shares its key and ammunition: press the
+number again to switch between the two.
+
+| Key | Weapon | What it is for |
+|---|---|---|
+| **2** | MP40 | Next to every shotgun. Faster than the rifle, less exact |
+| **5** | Grenade launcher | Next to the rocket launcher. Lobs over cover, bursts on contact |
+| **6** | Railgun | Next to the plasma gun. Goes through everyone in line, ten cells a shot |
+| **7** | Flak cannon | Next to the super shotgun, cartridges next to shell boxes. BDLite has it but never hands it out |
+
 ## Install
 
 ```sh
-sudo apt install ./brutalzero_0.1.0_arm64.deb
+sudo apt install ./brutalzero_0.2.0_arm64.deb
 ```
 
 Saves and settings are in `~/.local/share/brutalzero`. Two files there change the game:
 
 - `doom2.wad`: your own Doom II data, used in place of Freedoom.
 - `mod.pk3`: another build of the mod, used in place of BDLite.
+
+## Loading
+
+| On the device | 0.1.0 | 0.2.0 |
+|---|---|---|
+| Start to menu | 6.6 s, black screen | 4.8 s, keys and a moving bar |
+| Loading a level | 6 to 24 s | 1.1 to 1.8 s |
+
+A picture with the keys and a moving bar fills the wait, and the level's name shows while it loads.
+
+- **Pictures that need no decoding** (`tools/raw_art.py`): 7000 PNGs and Doom patches become palette pixels packed
+  with LZ4. The console command `bz_picsums` prints a checksum of every picture, to compare them with the originals.
+- **An index of all pictures** (`tools/make_index.sh`): the engine no longer opens each one to learn its size, which
+  took thousands of small reads from the card.
+- **Search trees built in advance**, by the engine itself. They took up to 3 s a level.
+- **Plain sound files**, and the card reads ahead while the scripts compile.
+- **Palette tables** on four threads, with a small cache.
+
+`BZLOADLOG=1` prints how long each step takes.
 
 ## Frame rate
 
@@ -51,6 +85,8 @@ The game draws one frame per game tic, 35 a second, when the Zero keeps up. What
 - **No stacked puddles** (engine): blood lies ten deep where a group dies. Only the top three layers are drawn.
 - **Fences and spatter in one pass** (engine): LZDoom drew every bit of wire between two holes on its own.
 - **Less overhead per sprite and script call** (engine): no model search, no needless angles, no debug clock.
+- **Drifting blood** (mod and engine): specks of blood in the air no longer look for walls and people, there are 500
+  at most, and in a heavy fight the ones that would not be drawn are left out before any work is done on them.
 - **Cheaper effects** (mod): burning barrels smoke only when seen, tracers check for walls 16 to 64 times a tic
   instead of 128, and there is less smoke and airborne blood. Gibs leave half the trails.
 - **Smaller art and sound** (`tools/slim_bdlite.py`): effect sprites at 64 pixels or less, sound at 22 kHz mono.
@@ -62,7 +98,7 @@ that could crash the game after the launcher had paused it.
 To measure on the device, run this over SSH, play a minute and quit:
 
 ```sh
-BZLOG=/tmp/frames.txt /usr/share/APPLaunch/bin/brutalzero west
+BZLOG=/tmp/frames.txt /usr/share/APPLaunch/bin/brutalzero
 ```
 
 Each line is the tic, logic ms, drawing ms and the effects scale (1 is everything).
@@ -70,10 +106,20 @@ Each line is the tic, logic ms, drawing ms and the effects scale (1 is everythin
 ## Build
 
 `./build.sh` needs Docker and writes `build/brutalzero_<version>_arm64.deb`. `./build.sh package` reuses the engine.
-`./test.sh` installs the package in a clean Debian box and starts each game.
+`./test.sh` installs the package in a clean Debian box and starts every level.
+
+The repository holds no game data. The build downloads BDLite, the level pack and Freedoom, checks them against known
+checksums and makes the package from them.
+
+## The Gh0st SDK
+
+The game brings its own engine, so it doesn't use the SDK's drawing or key handling; an SDK app is handed keys in a way
+SDL can't read. It follows the SDK's rules for such apps instead: it finds the panel through `LV_LINUX_FBDEV_DEVICE`,
+never grabs the keyboard, stops quickly when asked, writes only to its own folder in your home and declares every
+library. `gh0st-app-check` from the SDK is run before a release.
 
 ## Licences
 
-For your own device only. BDLite and Brutal Doom have no licence, and Area 51 may not be used as a base for other
-maps, so don't put the package in a store. The map WADs are unmodified and ship with their text files. LZDoom is
-GPL-3.0 (`engine/brutalzero.patch` holds the changes) and Freedoom is BSD-3-Clause.
+For your own device only. BDLite, Brutal Doom and the Hell on Earth Starter Pack (by Sergeant Mark IV) have no licence
+that allows passing them on, so don't publish the package or put it in a store. LZDoom is GPL-3.0
+(`engine/brutalzero.patch` holds the changes) and Freedoom is BSD-3-Clause.

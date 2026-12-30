@@ -1,0 +1,215 @@
+// Four more weapons. The art and sounds of three come from the Brutal Doom 20b that the level pack brings, and the
+// flak cannon is in BDLite but nowhere to be found in its game. Each shares its key and ammunition with the weapon
+// it lies next to on the map, so there is nothing new to learn: press the number again to switch.
+
+// ---- MP40: key 2, rifle bullets. Faster and wilder than the rifle ---------
+actor BZ_MP40Loaded : Ammo
+{
+	Inventory.Amount 0
+	Inventory.MaxAmount 32
+	Ammo.BackpackAmount 0
+	Ammo.BackpackMaxAmount 32
+	Inventory.Icon "MP40I0"
+}
+actor BZ_MP40 : BdLiteWeapon
+{
+	Weapon.SlotNumber 2
+	Weapon.SlotPriority 1
+	Weapon.SelectionOrder 4000
+	Weapon.AmmoType1 "BZ_MP40Loaded"
+	Weapon.AmmoType2 "RifleAmmo"
+	Weapon.AmmoGive1 32
+	Weapon.AmmoGive2 30
+	Inventory.PickupSound "weapons/rifle/clip"
+	Inventory.PickupMessage "You got the MP40! (2)"
+	Obituary "%o was shot down by %k's MP40."
+	States
+	{
+	Spawn:
+		MP40 I -1
+		Stop
+	Ready:
+		TNT1 A 0 A_PlaySound("weapons/rifle/clip")
+		MP4S AB 1
+	ReadyLoop:
+		MP40 A 1 A_WeaponReady(WRF_ALLOWRELOAD | WRF_ALLOWZOOM)
+		Loop
+	Deselect:
+		MP4S BA 1
+		TNT1 AAAAAAAAAAAAAAAAAA 0 A_Lower
+		TNT1 A 1
+		Wait
+	Fire:
+		TNT1 A 0 A_JumpIfInventory("BZ_MP40Loaded", 1, 1)
+		Goto Reload
+		TNT1 A 0 A_PlaySound("bz/mp40/fire", CHAN_WEAPON)
+		TNT1 A 0 A_AlertMonsters
+		TNT1 A 0 A_SpawnItemEx("PlayerMuzzle1", 30, 5, 30)
+		MP40 B 1 Bright A_FireBullets(2.5, 2, 1, 8, "HitPuff")
+		TNT1 A 0 A_FireCustomMissile("Tracer", random(-2, 2), 0, 0, -12, 0, random(-1, 1))
+		TNT1 A 0 A_TakeInventory("BZ_MP40Loaded", 1)
+		TNT1 A 0 A_SetPitch(pitch - 0.6)
+		MP40 C 1 A_SpawnItemEx("BulletCasing", 17, 3, 35, 0, random(3, 6), random(3, 7))
+		TNT1 A 0 A_SetPitch(pitch + 0.6)
+		TNT1 A 0 A_ReFire
+		MP40 DE 1
+		Goto ReadyLoop
+	Reload:
+		TNT1 A 0 A_JumpIfInventory("BZ_MP40Loaded", 0, "ReadyLoop")
+		TNT1 A 0 A_JumpIfInventory("RifleAmmo", 1, "ReloadAnimate")
+		MP40 A 8 A_PlaySound("weapons/empty")
+		Goto ReadyLoop
+	ReloadAnimate:
+		TNT1 A 0 A_PlaySound("weapons/rifle/reload")
+		MP4R ABCDEF 1
+		TNT1 A 0 A_SpawnItemEx("EmptyClip", 17, 2, 35, 0, random(3, 6), 4)
+		MP4R G 14
+		MP4R FEDCBA 1
+	ReloadAmmo:
+		TNT1 AAAA 0
+		TNT1 A 0 A_JumpIfInventory("BZ_MP40Loaded", 0, "ReadyLoop")
+		TNT1 A 0 A_JumpIfInventory("RifleAmmo", 1, 1)
+		Goto ReadyLoop
+		TNT1 A 0 A_GiveInventory("BZ_MP40Loaded", 1)
+		TNT1 A 0 A_TakeInventory("RifleAmmo", 1)
+		Goto ReloadAmmo
+	}
+}
+
+// ---- Grenade launcher: key 5, rockets. Lobs around corners, bursts on contact ----
+actor BZ_LaunchedGrenade : BdGrenade
+{
+	Speed 38
+	Gravity 0.5
+	-DOOMBOUNCE
+	States
+	{
+	Spawn:
+		GRND ABCDEFGH 2
+		Loop
+	Death:
+	XDeath:
+	Crash:
+		TNT1 A 0 A_NoGravity
+		Goto Explode
+	}
+}
+actor BZ_GrenadeLauncher : BdLiteWeapon
+{
+	Weapon.SlotNumber 5
+	Weapon.SlotPriority 1
+	Weapon.SelectionOrder 9400
+	Weapon.AmmoType1 "RocketAmmo"
+	Weapon.AmmoGive1 4
+	Inventory.PickupSound "weapons/rocket/pickup"
+	Inventory.PickupMessage "You got the grenade launcher! (5)"
+	Obituary "%o caught %k's grenade."
+	States
+	{
+	Spawn:
+		GLAP A -1
+		Stop
+	Ready:
+		TNT1 A 0 A_PlaySound("weapons/rocket/draw")
+		GLAN A 1 Offset(12, 62)
+		GLAN A 1 Offset(6, 46)
+		GLAN A 1 Offset(2, 36)
+	ReadyLoop:
+		GLAN A 1 A_WeaponReady(WRF_ALLOWZOOM)
+		Loop
+	Deselect:
+		GLAN A 1 Offset(2, 36)
+		GLAN A 1 Offset(6, 46)
+		GLAN A 1 Offset(12, 62)
+		TNT1 AAAAAAAAAAAAAAAAAA 0 A_Lower
+		TNT1 A 1
+		Wait
+	Fire:
+		TNT1 A 0 A_JumpIfInventory("RocketAmmo", 1, 1)
+		Goto Empty
+		TNT1 A 0 A_PlaySound("bz/launcher/fire", CHAN_WEAPON)
+		TNT1 A 0 A_AlertMonsters
+		TNT1 A 0 A_TakeInventory("RocketAmmo", 1)
+		GLAF A 1 Bright A_FireCustomMissile("BZ_LaunchedGrenade", 0, 0, 0, 0, 0, -6)
+		TNT1 A 0 A_SetPitch(pitch - 3)
+		GLAF CCC 1 A_SetPitch(pitch + 1)
+		GLAF BB 1
+		GLAN A 3
+		GLR1 ACEGIK 1
+		TNT1 A 0 A_PlaySound("bz/launcher/open")
+		GLR1 MNOPQRS 1
+		TNT1 A 0 A_PlaySound("bz/launcher/load")
+		GLR1 TUVWX 1
+		TNT1 A 0 A_PlaySound("bz/launcher/close")
+		GLR1 YZ 1
+		TNT1 A 0 A_ReFire
+		Goto ReadyLoop
+	Empty:
+		GLAN A 8 A_PlaySound("weapons/empty")
+		Goto ReadyLoop
+	}
+}
+
+// ---- Railgun: key 6, cells. Ten a shot, straight through everyone in line ----
+actor BZ_Railgun : BdLiteWeapon
+{
+	Weapon.SlotNumber 6
+	Weapon.SlotPriority 1
+	Weapon.SelectionOrder 8500
+	Weapon.AmmoType1 "PlasmaAmmo"
+	Weapon.AmmoGive1 40
+	Inventory.PickupSound "weapons/plasma/draw"
+	Inventory.PickupMessage "You got the railgun! (6)"
+	Obituary "%o was pierced by %k's railgun."
+	DamageType Blast
+	States
+	{
+	Spawn:
+		SRCG A -1
+		Stop
+	Ready:
+		TNT1 A 0 A_PlaySound("weapons/plasma/draw")
+		RAIS ABC 1
+	ReadyLoop:
+		RAIL A 1 A_WeaponReady(WRF_ALLOWZOOM)
+		Loop
+	Deselect:
+		RAIS CBA 1
+		TNT1 AAAAAAAAAAAAAAAAAA 0 A_Lower
+		TNT1 A 1
+		Wait
+	Fire:
+		TNT1 A 0 A_JumpIfInventory("PlasmaAmmo", 10, 1)
+		Goto Empty
+		TNT1 A 0 A_PlaySound("bz/railgun/fire", CHAN_WEAPON)
+		TNT1 A 0 A_AlertMonsters
+		TNT1 A 0 A_TakeInventory("PlasmaAmmo", 10)
+		RAIF A 2 Bright A_RailAttack(200, 0, 0, "00 ff ff", "e0 ff ff", RGF_FULLBRIGHT, 0, "HitPuff", 0, 0, 0, 14, 6, 0)
+		TNT1 A 0 A_SetPitch(pitch - 3)
+		RAIF BC 1 Bright A_SetPitch(pitch + 1)
+		RAIR A 1 A_SetPitch(pitch + 1)
+		RAIR BCD 1
+		TNT1 A 0 A_PlaySound("weapons/plasma/ready", CHAN_AUTO)
+		RAIR D 12 A_FireCustomMissile("SmokeTrail", 0, 0, 10, 2)
+		RAIR CBA 1
+		TNT1 A 0 A_ReFire
+		Goto ReadyLoop
+	Empty:
+		RAIL A 8 A_PlaySound("weapons/plasma/beep")
+		Goto ReadyLoop
+	}
+}
+
+// ---- Where they lie --------------------------------------------------------
+// MAPINFO puts these in the place of the map's own weapons. What enemies drop stays as it was.
+actor BZ_Spot { +NOBLOCKMAP +NOSECTOR +NOGRAVITY Radius 1 Height 1 }
+actor BZ_ShotgunSpot : BZ_Spot
+{ States { Spawn: TNT1 A 0 NoDelay A_SpawnItemEx("BdShotgun", 0, 0, 0, 0, 0, 0, 0, SXF_NOCHECKPOSITION) TNT1 A 0 A_SpawnItemEx("BZ_MP40", 12, 12, 0, 0, 0, 0, 0, SXF_NOCHECKPOSITION) Stop } }
+actor BZ_SSGSpot : BZ_Spot
+{ States { Spawn: TNT1 A 0 NoDelay A_SpawnItemEx("BdSuperShotgun", 0, 0, 0, 0, 0, 0, 0, SXF_NOCHECKPOSITION) TNT1 A 0 A_SpawnItemEx("FlakCannon", 12, 12, 0, 0, 0, 0, 0, SXF_NOCHECKPOSITION) Stop } }
+actor BZ_RocketSpot : BZ_Spot
+{ States { Spawn: TNT1 A 0 NoDelay A_SpawnItemEx("BdRocketLauncher", 0, 0, 0, 0, 0, 0, 0, SXF_NOCHECKPOSITION) TNT1 A 0 A_SpawnItemEx("BZ_GrenadeLauncher", 12, 12, 0, 0, 0, 0, 0, SXF_NOCHECKPOSITION) Stop } }
+actor BZ_PlasmaSpot : BZ_Spot
+{ States { Spawn: TNT1 A 0 NoDelay A_SpawnItemEx("BdPlasmaGun", 0, 0, 0, 0, 0, 0, 0, SXF_NOCHECKPOSITION) TNT1 A 0 A_SpawnItemEx("BZ_Railgun", 12, 12, 0, 0, 0, 0, 0, SXF_NOCHECKPOSITION) Stop } }
+actor BZ_ShellBoxSpot : BZ_Spot
+{ States { Spawn: TNT1 A 0 NoDelay A_SpawnItemEx("ShellBox", 0, 0, 0, 0, 0, 0, 0, SXF_NOCHECKPOSITION) TNT1 A 0 A_SpawnItemEx("FlakAmmo", 12, 12, 0, 0, 0, 0, 0, SXF_NOCHECKPOSITION) Stop } }

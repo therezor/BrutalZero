@@ -1,5 +1,0 @@
-// No demons in the west: every enemy is a gunman.
-actor BZW_Imp : RandomSpawner replaces DoomImp { DropItem "BdZombieMan" 255 1 }
-actor BZW_Demon : RandomSpawner replaces Demon { DropItem "BdZombieMan" 255 2 DropItem "BdShotgunGuy" 255 1 }
-actor BZW_Spectre : RandomSpawner replaces Spectre { DropItem "BdZombieMan" 255 1 DropItem "BdShotgunGuy" 255 1 }
-actor BZW_Revenant : RandomSpawner replaces Revenant { DropItem "BdCommando" 255 1 }

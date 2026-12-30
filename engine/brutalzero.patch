@@ -12,6 +12,28 @@ index 4e0edf4..b7b15ea 100644
  	FluidSynth = nullptr;
  	FluidSettings = nullptr;
  	throw std::runtime_error("Failed to load any MIDI patches.\n");
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 5b3e777..cba89b2 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -473,7 +473,8 @@ set( PLAT_SDL_SOURCES
+ 	posix/sdl/i_system.cpp
+ 	posix/sdl/sdlvideo.cpp
+ 	posix/sdl/sdlglvideo.cpp
+-	posix/sdl/st_start.cpp )
++	posix/sdl/st_start.cpp
++	posix/sdl/bz_loading.cpp )
+ set( PLAT_UNIX_SOURCES
+ 	posix/unix/i_specialpaths.cpp
+ 	posix/unix/gtk_dialogs.cpp )
+@@ -1030,6 +1031,7 @@ set (PCH_SOURCES
+ 	textures/patchtexture.cpp
+ 	textures/pcxtexture.cpp
+ 	textures/pngtexture.cpp
++	textures/bzrawtexture.cpp
+ 	textures/rawpagetexture.cpp
+ 	textures/emptytexture.cpp
+ 	textures/shadertexture.cpp
 diff --git a/src/actor.h b/src/actor.h
 index 2eeb41f..488c3f5 100644
 --- a/src/actor.h
@@ -53,8 +75,21 @@ index a04494b..92119e9 100644
  inline void AActor::ClearInterpolation()
  {
  	Prev = Pos();
+diff --git a/src/bz_loading.h b/src/bz_loading.h
+new file mode 100644
+index 0000000..f0c4fe4
+--- /dev/null
++++ b/src/bz_loading.h
+@@ -0,0 +1,7 @@
++#pragma once
++// BrutalZero: the picture and bar shown while the game loads (posix/sdl/bz_loading.cpp)
++void BZ_LoadingStart ();
++void BZ_LoadingStep (int step);
++void BZ_LoadingStop ();
++void BZ_SaveIndex ();	// textures/bzrawtexture.cpp
++void BZ_ReadAhead ();
 diff --git a/src/d_main.cpp b/src/d_main.cpp
-index 90a8402..ff00b16 100644
+index 90a8402..0d3298a 100644
 --- a/src/d_main.cpp
 +++ b/src/d_main.cpp
 @@ -1,3 +1,4 @@
@@ -62,7 +97,17 @@ index 90a8402..ff00b16 100644
  //-----------------------------------------------------------------------------
  // Copyright 1993-1996 id Software
  // Copyright 1999-2016 Randy Heit
-@@ -1062,6 +1063,36 @@ void D_ErrorCleanup ()
+@@ -74,6 +75,9 @@
+ #include "r_utility.h"
+ #include "r_sky.h"
+ #include "d_main.h"
++#include "bz_loading.h"
++#include "p_trace.h"
++#include "actorinlines.h"
+ #include "d_dehacked.h"
+ #include "cmdlib.h"
+ #include "v_text.h"
+@@ -1062,6 +1066,72 @@ void D_ErrorCleanup ()
  //
  //==========================================================================
  
@@ -82,8 +127,44 @@ index 90a8402..ff00b16 100644
 +	return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
 +}
 +
++// BZTOUR=<file>: stand at up to 100 places of the level, look four ways, and log what each view costs
++// and how far one can see (16 rays: their mean length, and how many are longer than 900).
++static void BZ_Tour ()
++{
++	static FILE *out = getenv("BZTOUR") ? fopen(getenv("BZTOUR"), "w") : nullptr;
++	static TArray<DVector3> spots;
++	static unsigned view; static double openness; static int far; static bool shown;
++	if (out == nullptr || gamestate != GS_LEVEL || players[0].mo == nullptr || level.maptime < 40) return;
++	auto mo = players[0].mo;
++	if (spots.Size() == 0)
++	{
++		TArray<DVector3> all;
++		TThinkerIterator<AActor> it; AActor *a;
++		players[0].cheats |= CF_NOTARGET | CF_GODMODE | CF_NOCLIP;
++		while ((a = it.Next()))
++			if ((a->flags3 & MF3_ISMONSTER) || (a->flags & MF_SPECIAL))
++				if (a->Sector->ceilingplane.ZatPoint(a) - a->Sector->floorplane.ZatPoint(a) >= 56) all.Push(DVector3(a->Pos().XY(), a->Sector->floorplane.ZatPoint(a)));
++		for (unsigned i = 0; i < all.Size() && spots.Size() < 100; i += MAX(1u, all.Size() / 100)) spots.Push(all[i]);
++		if (spots.Size() == 0) spots.Push(mo->Pos());
++	}
++	else if (shown) fprintf(out, "%.0f %.0f %u %.3f %.3f %.0f %d\n", mo->X(), mo->Y(), view % 4, bz_simms, bz_viewms, openness, far), view++;
++	if (view >= spots.Size() * 4) { fclose(out); out = nullptr; C_DoCommand("quit"); return; }
++	if (view % 4 == 0)
++	{
++		mo->SetOrigin(spots[view / 4], false); openness = 0; far = 0;
++		for (int i = 0; i < 16; i++)
++		{
++			FTraceResults res; DAngle an = i * 22.5;
++			Trace(mo->PosPlusZ(41.), mo->Sector, DVector3(an.ToVector(), 0.), 4096., 0, 0, mo, res);
++			openness += res.Distance / 16; far += res.Distance > 900;
++		}
++	}
++	mo->Angles.Yaw = double(view % 4) * 90 + 10; mo->Vel.Zero(); shown = true;
++}
++
 +static void BZ_Govern ()
 +{
++	BZ_Tour ();
 +	if (r_fxtarget <= 0) r_fxscale = 1.f;
 +	else
 +	{
@@ -99,7 +180,7 @@ index 90a8402..ff00b16 100644
  void D_DoomLoop ()
  {
  	int lasttic = 0;
-@@ -1111,6 +1142,7 @@ void D_DoomLoop ()
+@@ -1111,6 +1181,7 @@ void D_DoomLoop ()
  			// Update display, next frame, with current state.
  			I_StartTic ();
  			D_Display ();
@@ -107,6 +188,59 @@ index 90a8402..ff00b16 100644
  			S_UpdateMusic();
  			if (wantToRestart)
  			{
+@@ -2631,6 +2702,7 @@ static int D_DoomMain_Internal (void)
+ 		}
+ 
+ 		if (!batchrun) Printf ("W_Init: Init WADfiles.\n");
++		BZ_LoadingStep (0);
+ 		Wads.InitMultipleFiles (allwads);
+ 		allwads.Clear();
+ 		allwads.ShrinkToFit();
+@@ -2669,6 +2741,7 @@ static int D_DoomMain_Internal (void)
+ 		}
+ 
+ 		if (!batchrun) Printf ("V_Init: allocate screen.\n");
++		BZ_LoadingStep (1);
+ 		V_Init (!!restart);
+ 
+ 		// Base systems have been inited; enable cvar callbacks
+@@ -2707,6 +2780,7 @@ static int D_DoomMain_Internal (void)
+ 		S_ParseMusInfo();
+ 
+ 		if (!batchrun) Printf ("Texman.Init: Init texture manager.\n");
++		BZ_LoadingStep (2);
+ 		TexMan.Init();
+ 		C_InitConback();
+ 
+@@ -2719,6 +2793,9 @@ static int D_DoomMain_Internal (void)
+ 		if (!batchrun) Printf ("ParseTeamInfo: Load team definitions.\n");
+ 		TeamLibrary.ParseTeamInfo ();
+ 
++		BZ_LoadingStep (3);
++		BZ_SaveIndex ();
++		BZ_ReadAhead ();
+ 		R_ParseTrnslate();
+ 		PClassActor::StaticInit ();
+ 
+@@ -2736,6 +2813,7 @@ static int D_DoomMain_Internal (void)
+ 
+ 		StartScreen->Progress ();
+ 
++		BZ_LoadingStep (4);
+ 		ParseGLDefs();
+ 
+ 		if (!batchrun) Printf ("R_Init: Init %s refresh subsystem.\n", gameinfo.ConfigName.GetChars());
+@@ -2870,7 +2948,10 @@ static int D_DoomMain_Internal (void)
+ 				return 1337; // special exit
+ 			}
+ 
++			BZ_LoadingStep (5);
++			BZ_LoadingStop ();
+ 			V_Init2();
++			BZ_LoadingStep (6);
+ 			gl_PatchMenu();
+ 			UpdateJoystickMenu(NULL);
+ 
 diff --git a/src/dthinker.cpp b/src/dthinker.cpp
 index 55217d5..b6b4b2c 100644
 --- a/src/dthinker.cpp
@@ -190,6 +324,42 @@ index 73256be..4c490de 100644
  		demonew = true;
  		if (mapname.Len() != 0)
  		{
+diff --git a/src/g_level.cpp b/src/g_level.cpp
+index 8c650dd..6a26e04 100644
+--- a/src/g_level.cpp
++++ b/src/g_level.cpp
+@@ -977,6 +977,20 @@ void DAutosaver::Tick ()
+ 
+ extern gamestate_t 	wipegamestate; 
+  
++// BrutalZero: a big level takes a second or two to load, so say what is going on.
++double BZ_Now ();
++static void BZ_LevelLoading ()
++{
++	if (screen == nullptr || SmallFont == nullptr || demoplayback || gamestate == GS_TITLELEVEL) return;
++	if (!screen->Lock (false)) return;
++	const int w = screen->GetWidth(), h = screen->GetHeight();
++	screen->Clear (0, 0, w, h, GPalette.BlackIndex, 0);
++	const char *name = level.LevelName.GetChars(), *text = "Loading...";
++	screen->DrawText (BigFont, CR_UNTRANSLATED, (w - BigFont->StringWidth (name)) / 2, h / 2 - BigFont->GetHeight(), name, TAG_DONE);
++	screen->DrawText (SmallFont, CR_GRAY, (w - SmallFont->StringWidth (text)) / 2, h / 2 + 10, text, TAG_DONE);
++	screen->Update ();
++}
++
+ void G_DoLoadLevel (int position, bool autosave, bool newGame)
+ { 
+ 	static int lastposition = 0;
+@@ -1068,7 +1082,10 @@ void G_DoLoadLevel (int position, bool autosave, bool newGame)
+ 		E_NewGame(EventHandlerType::Global);
+ 	}
+ 
++	BZ_LevelLoading ();
++	const double loadstart = BZ_Now ();
+ 	P_SetupLevel (level.MapName, position, newGame);
++	if (getenv ("BZLOADLOG")) fprintf (stderr, "BZ level %s in %.0f ms\n", level.MapName.GetChars(), BZ_Now () - loadstart);
+ 
+ 	AM_LevelInit();
+ 
 diff --git a/src/menu/menu.cpp b/src/menu/menu.cpp
 index ec9f382..cb592ae 100644
 --- a/src/menu/menu.cpp
@@ -207,6 +377,94 @@ index ec9f382..cb592ae 100644
  				default:
  					if (!keyup)
  					{
+diff --git a/src/p_enemy.cpp b/src/p_enemy.cpp
+index d196688..a00684b 100644
+--- a/src/p_enemy.cpp
++++ b/src/p_enemy.cpp
+@@ -318,6 +318,8 @@ DEFINE_ACTION_FUNCTION(AActor, CheckMeleeRange)
+ // P_CheckMissileRange
+ //
+ //=============================================================================
++EXTERN_CVAR (Float, bz_sight)
++
+ bool P_CheckMissileRange (AActor *actor)
+ {
+ 	double dist;
+@@ -362,6 +364,9 @@ bool P_CheckMissileRange (AActor *actor)
+ 	// OPTIMIZE: get this from a global checksight
+ 	// [RH] What?
+ 	dist = actor->Distance2D (actor->target) - 64;
++
++	if (bz_sight > 0 && dist > bz_sight)
++		return false;
+ 	
+ 	if (actor->MeleeState == NULL)
+ 		dist -= 128;	// no melee attack, so fire more
+@@ -1150,6 +1155,10 @@ void P_RandomChaseDir (AActor *actor)
+ //
+ //---------------------------------------------------------------------------
+ 
++// BrutalZero: how far monsters notice you and shoot. A soldier further off than this is only a few
++// pixels on a 320x170 screen, and being shot by somebody you cannot see is no fun. 0 is the usual game.
++CVAR (Float, bz_sight, 900.f, CVAR_ARCHIVE | CVAR_SERVERINFO)
++
+ int P_IsVisible(AActor *lookee, AActor *other, INTBOOL allaround, FLookExParams *params)
+ {
+ 	double maxdist;
+@@ -1175,6 +1184,9 @@ int P_IsVisible(AActor *lookee, AActor *other, INTBOOL allaround, FLookExParams
+ 
+ 	double dist = lookee->Distance2D (other);
+ 
++	if (bz_sight > 0 && dist > bz_sight && !(lookee->flags & MF_FRIENDLY))
++		return false;
++
+ 	if (maxdist && dist > maxdist)
+ 		return false;			// [KS] too far
+ 
+diff --git a/src/p_glnodes.cpp b/src/p_glnodes.cpp
+index 8bdc59b..306f5ac 100644
+--- a/src/p_glnodes.cpp
++++ b/src/p_glnodes.cpp
+@@ -77,7 +77,8 @@ CVAR(Bool, gl_cachenodes, true, CVAR_ARCHIVE|CVAR_GLOBALCONFIG)
+ CVAR(Float, gl_cachetime, 0.6f, CVAR_ARCHIVE|CVAR_GLOBALCONFIG)
+ 
+ void P_LoadZNodes (FileReader &dalump, uint32_t id);
+-static bool CheckCachedNodes(MapData *map);
++static bool CheckCachedNodes(MapData *map, const FString &path);
++static FString CreateCacheName(MapData *map, bool create);
+ static void CreateCachedNodes(MapData *map);
+ 
+ 
+@@ -868,7 +869,11 @@ bool P_LoadGLNodes(MapData * map)
+ 		}
+ 	}
+ 
+-	if (!CheckCachedNodes(map))
++	// BrutalZero: the nodes of the maps that ship are built with the package and lie next to the engine.
++	// Building them takes up to 3 s on a CardputerZero. A map that is not the same one has another checksum.
++	FString shipped;
++	shipped.Format ("%snodes/%s.gzc", progdir.GetChars(), Wads.GetLumpFullName(map->lumpnum));
++	if (!CheckCachedNodes(map, shipped) && !CheckCachedNodes(map, CreateCacheName(map, false)))
+ 	{
+ 		FileReader gwalumps[4];
+ 		char path[256];
+@@ -1161,7 +1166,7 @@ static void CreateCachedNodes(MapData *map)
+ }
+ 
+ 
+-static bool CheckCachedNodes(MapData *map)
++static bool CheckCachedNodes(MapData *map, const FString &path)
+ {
+ 	char magic[4] = {0,0,0,0};
+ 	uint8_t md5[16];
+@@ -1169,7 +1174,6 @@ static bool CheckCachedNodes(MapData *map)
+ 	uint32_t numlin;
+ 	TArray<uint32_t> verts;
+ 
+-	FString path = CreateCacheName(map, false);
+ 	FileReader fr;
+ 
+ 	if (!fr.OpenFile(path)) return false;
 diff --git a/src/p_maputl.cpp b/src/p_maputl.cpp
 index 06d2a24..5df7154 100644
 --- a/src/p_maputl.cpp
@@ -254,10 +512,10 @@ index 06d2a24..5df7154 100644
  		else if (renderradius > 0)
  			touching_rendersectors = P_CreateSecNodeList(this, RenderRadius(), ctx != nullptr ? ctx->render_list : nullptr, &sector_t::touching_renderthings);
 diff --git a/src/p_mobj.cpp b/src/p_mobj.cpp
-index 000deae..95c6c64 100644
+index 000deae..5919721 100644
 --- a/src/p_mobj.cpp
 +++ b/src/p_mobj.cpp
-@@ -3587,6 +3587,37 @@ DEFINE_ACTION_FUNCTION(AActor, CheckPortalTransition)
+@@ -3587,6 +3587,38 @@ DEFINE_ACTION_FUNCTION(AActor, CheckPortalTransition)
  //
  // P_MobjThinker
  //
@@ -289,18 +547,25 @@ index 000deae..95c6c64 100644
 +	return !const_cast<AActor *>(a)->isFrozen();
 +}
 +
++int bz_specks;		// blood specks so far this tic; p_tick.cpp starts it over
 +int bz_waiting;		// how many actors skipped their tick, for BZSYNC (p_tick.cpp)
 +bool bz_particles;	// some actor has a particle effect this tic (dthinker.cpp)
 +
  void AActor::Tick ()
  {
  	// [RH] Data for Heretic/Hexen scrolling sectors
-@@ -3617,6 +3648,15 @@ void AActor::Tick ()
+@@ -3617,6 +3649,21 @@ void AActor::Tick ()
  		return;
  	}
  
 +	if (effects | fountaincolor) bz_particles = true;
 +
++	// Blood specks only drift and fade. Past 500 of them at a time nobody can tell, so the newest go.
++	if ((flags5 & MF5_NOINTERACTION) && (flags & MF_MISSILE) && BZ_IsEffect(this) && ++bz_specks > 500)
++	{
++		Destroy();
++		return;
++	}
 +	if (BZ_CanWait(this))
 +	{
 +		bz_waiting++;
@@ -311,6 +576,32 @@ index 000deae..95c6c64 100644
  	if (flags5 & MF5_NOINTERACTION)
  	{
  		// only do the minimally necessary things here to save time:
+@@ -7649,3 +7696,25 @@ void PrintMiscActorInfo(AActor *query)
+ 		Printf("State:%s, Tics: %d\n", sn.GetChars(), query->tics);
+ 	}
+ }
++
++// BrutalZero: what is alive right now, most numerous first. "asleep" ones skip their full update.
++CCMD (bz_count)
++{
++	TMap<FName, int> count;
++	TThinkerIterator<AActor> it;
++	AActor *mo;
++	int all = 0;
++	while ((mo = it.Next()) != nullptr) { const FName n = mo->GetClass()->TypeName; int *c = count.CheckKey(n); if (c != nullptr) ++*c; else count.Insert(n, 1); all++; }
++	fprintf (stderr, "BZ %d actors at tic %d:", all, level.maptime);
++	for (int n = 0; n < 25; n++)
++	{
++		FName best = NAME_None; int most = 0;
++		TMap<FName, int>::Iterator i(count);
++		TMap<FName, int>::Pair *pair;
++		while (i.NextPair(pair)) if (pair->Value > most) { most = pair->Value; best = pair->Key; }
++		if (most == 0) break;
++		fprintf (stderr, " %s %d,", best.GetChars(), most);
++		count[best] = 0;
++	}
++	fprintf (stderr, "\n");
++}
 diff --git a/src/p_secnodes.cpp b/src/p_secnodes.cpp
 index 892b3a7..d89954c 100644
 --- a/src/p_secnodes.cpp
@@ -352,8 +643,106 @@ index 892b3a7..d89954c 100644
  
  	// Add the sector of the (x,y) point to sector_list.
  
+diff --git a/src/p_setup.cpp b/src/p_setup.cpp
+index df03e61..f7821c0 100644
+--- a/src/p_setup.cpp
++++ b/src/p_setup.cpp
+@@ -134,6 +134,20 @@ extern AActor *P_SpawnMapThing (FMapThing *mthing, int position);
+ 
+ extern void P_TranslateTeleportThings (void);
+ 
++// BZLOADLOG=1: what each part of loading a level took: time, CPU and reads that had to wait for the disk.
++#include <sys/resource.h>
++double BZ_Now ();
++static void BZ_Mark (const char *done)
++{
++	static const bool log = getenv ("BZLOADLOG") != nullptr;
++	static double last; static rusage was;
++	if (!log) return;
++	rusage r; getrusage (RUSAGE_SELF, &r); const double now = BZ_Now ();
++	auto cpu = [](const rusage &u) { return (u.ru_utime.tv_sec + u.ru_stime.tv_sec) * 1e3 + (u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e3; };
++	if (done) fprintf (stderr, "BZ   %-14s %6.0f ms, cpu %6.0f, waits %5ld, read %5ld KB, rss %ld MB\n", done, now - last, cpu (r) - cpu (was), r.ru_majflt - was.ru_majflt, (r.ru_inblock - was.ru_inblock) / 2, r.ru_maxrss / 1024);
++	last = now; was = r;
++}
++
+ void P_ParseTextMap(MapData *map, FMissingTextureTracker &);
+ 
+ extern int numinterpolations;
+@@ -3244,6 +3258,7 @@ void P_FreeLevelData ()
+ 
+ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+ {
++	BZ_Mark (nullptr);
+ 	cycle_t times[20];
+ #if 0
+ 	FMapThing *buildthings;
+@@ -3472,6 +3487,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+ 	}
+ 	bool reloop = false;
+ 
++	BZ_Mark ("geometry");
+ 	if (!ForceNodeBuild)
+ 	{
+ 		// Check for compressed nodes first, then uncompressed nodes
+@@ -3567,6 +3583,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+ 	uint64_t startTime = 0, endTime = 0;
+ 
+ 	bool BuildGLNodes;
++	BZ_Mark ("nodes loaded");
+ 	if (ForceNodeBuild)
+ 	{
+ 		BuildGLNodes = RequireGLNodes || multiplayer || demoplayback || demorecording || genglnodes;
+@@ -3638,10 +3655,12 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+ 	level.headgamenode = level.gamenodes.Size() > 0 ? &level.gamenodes[level.gamenodes.Size() - 1] : level.nodes.Size() ? &level.nodes[level.nodes.Size() - 1] : nullptr;
+ 
+ 	times[10].Clock();
++	BZ_Mark ("nodes built");
+ 	P_LoadBlockMap(map);
+ 	times[10].Unclock();
+ 
+ 	times[11].Clock();
++	BZ_Mark ("blockmap");
+ 	P_LoadReject(map, buildmap);
+ 	times[11].Unclock();
+ 
+@@ -3650,6 +3669,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+ 	times[12].Unclock();
+ 
+ 	times[13].Clock();
++	BZ_Mark ("reject, lines");
+ 	P_FloodZones();
+ 	times[13].Unclock();
+ 
+@@ -3675,6 +3695,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+ 		P_Spawn3DFloors();
+ 
+ 		times[14].Clock();
++	BZ_Mark ("zones");
+ 		P_SpawnThings(position);
+ 
+ 		for (i = 0; i < MAXPLAYERS; ++i)
+@@ -3736,6 +3757,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+ 
+ 	times[16].Clock();
+ 	if (reloop) P_LoopSidedefs(false);
++	BZ_Mark ("things");
+ 	PO_Init();				// Initialize the polyobjs
+ 	if (!level.IsReentering())
+ 		P_FinalizePortals();	// finalize line portals after polyobjects have been initialized. This info is needed for properly flagging them.
+@@ -3822,8 +3844,11 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+ 	// preload graphics and sounds
+ 	if (precache)
+ 	{
++	BZ_Mark ("specials");
+ 		P_PrecacheLevel();
++	BZ_Mark ("textures");
+ 		S_PrecacheLevel();
++	BZ_Mark ("sounds");
+ 	}
+ 	times[17].Unclock();
+ 
 diff --git a/src/p_tick.cpp b/src/p_tick.cpp
-index c115326..7cb5b0e 100644
+index c115326..9d0c66c 100644
 --- a/src/p_tick.cpp
 +++ b/src/p_tick.cpp
 @@ -41,7 +41,9 @@
@@ -372,7 +761,7 @@ index c115326..7cb5b0e 100644
  //
 +
 +// BrutalZero: BZSYNC=<file> logs the state of play every tic, to compare two runs of a demo.
-+extern int bz_waiting;	// p_mobj.cpp
++extern int bz_waiting, bz_specks;	// p_mobj.cpp
 +static void BZ_LogSync()
 +{
 +	const int waiting = bz_waiting; bz_waiting = 0;
@@ -405,12 +794,163 @@ index c115326..7cb5b0e 100644
  	{
  		ac->ClearInterpolation();
  	}
-@@ -173,4 +198,5 @@ void P_Ticker (void)
+@@ -173,4 +198,6 @@ void P_Ticker (void)
  		if (players[consoleplayer].mo->Vel.Length() > level.max_velocity) { level.max_velocity = players[consoleplayer].mo->Vel.Length(); }
  		level.avg_velocity += (players[consoleplayer].mo->Vel.Length() - level.avg_velocity) / level.maptime;
  	}
 +	BZ_LogSync();
++	bz_specks = 0;
  }
+diff --git a/src/posix/sdl/bz_loading.cpp b/src/posix/sdl/bz_loading.cpp
+new file mode 100644
+index 0000000..95dd7c2
+--- /dev/null
++++ b/src/posix/sdl/bz_loading.cpp
+@@ -0,0 +1,120 @@
++// BrutalZero: a loading picture with a moving bar.
++//
++// LZDoom opens its window only after everything is loaded, some 4 s on a CardputerZero, and until then
++// the panel would stay still. This draws straight to the framebuffer, as APPLaunch apps do, and stops
++// before SDL takes the panel over. BZLOADPIC names the picture: raw RGB565, the size of the panel.
++
++#include <algorithm>
++#include <atomic>
++#include <chrono>
++#include <condition_variable>
++#include <mutex>
++#include <thread>
++#include <vector>
++#include <fcntl.h>
++#include <linux/fb.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/ioctl.h>
++#include <unistd.h>
++
++#include "bz_loading.h"
++
++namespace
++{
++// Seconds from the start at which each step begins, timed on the board. The last one is the end.
++const float StepAt[] = { 0.f, 0.28f, 0.75f, 1.8f, 4.1f, 4.3f, 4.6f };
++const int Steps = sizeof(StepAt) / sizeof(StepAt[0]) - 1;
++
++typedef std::chrono::steady_clock Clock;
++int fb = -1;
++int width, height, stride;
++std::vector<uint16_t> picture;
++std::atomic<int> step(0);
++std::mutex lock;
++std::condition_variable wake;
++bool stop;
++std::thread painter;
++Clock::time_point begun;
++
++double Since (Clock::time_point t) { return std::chrono::duration<double>(Clock::now() - t).count(); }
++
++void PutRows (const uint16_t *rows, int y, int count)
++{
++	for (int i = 0; i < count; i++)
++		if (pwrite (fb, rows + i * width, width * 2, off_t(y + i) * stride) < 0) return;
++}
++
++// The bar is at the bottom: a dark trough the picture leaves room for, filled from the left.
++void PutBar (float part)
++{
++	const int left = width / 8, right = width - left, top = height - 12, tall = 5;
++	std::vector<uint16_t> rows (picture.begin() + top * width, picture.begin() + (top + tall) * width);
++	const int end = left + int((right - left) * part);
++	for (int y = 0; y < tall; y++)
++		for (int x = left; x < right; x++)
++			rows[y * width + x] = x < end ? (y == 0 ? 0xFB6D : 0xD0E3) : 0x2124;
++	PutRows (rows.data(), top, tall);
++}
++
++void Paint ()
++{
++	Clock::time_point last = Clock::now(), stepbegun = last;
++	int seen = 0;
++	std::unique_lock<std::mutex> l(lock);
++	while (!stop)
++	{
++		const int now = step;
++		if (now != seen) { seen = now; stepbegun = Clock::now(); }
++		// Move at the usual speed, but never past a step that has not been reached.
++		const float room = StepAt[seen + 1] - StepAt[seen];
++		const float t = StepAt[seen] + (float)std::min<double>(Since(stepbegun), room * 0.95);
++		l.unlock();
++		if (Since(last) > 1.) PutRows (picture.data(), 0, height);	// the launcher had paused us: draw it all again
++		last = Clock::now();
++		PutBar (t / StepAt[Steps]);
++		l.lock();
++		wake.wait_for (l, std::chrono::milliseconds(100), [seen] { return stop || step != seen; });
++	}
++}
++}
++
++void BZ_LoadingStart ()
++{
++	begun = Clock::now();
++	const char *file = getenv ("BZLOADPIC"), *panel = getenv ("LV_LINUX_FBDEV_DEVICE");
++	if (file == nullptr) return;
++	fb = open (panel && *panel ? panel : "/dev/fb_lcd", O_RDWR | O_CLOEXEC);
++	fb_var_screeninfo v; fb_fix_screeninfo f;
++	if (fb < 0 || ioctl (fb, FBIOGET_VSCREENINFO, &v) < 0 || ioctl (fb, FBIOGET_FSCREENINFO, &f) < 0) { BZ_LoadingStop (); return; }
++	width = v.xres; height = v.yres; stride = f.line_length;
++	picture.resize (size_t(width) * height);
++	FILE *in = fopen (file, "rb");
++	const bool ok = v.bits_per_pixel == 16 && in && fread (picture.data(), 2, picture.size(), in) == picture.size() && fgetc (in) == EOF;
++	if (in) fclose (in);
++	if (!ok) { BZ_LoadingStop (); return; }		// a TV has another size: no picture there
++	PutRows (picture.data(), 0, height);
++	painter = std::thread (Paint);
++}
++
++void BZ_LoadingStep (int s)
++{
++	static const bool log = getenv ("BZLOADLOG") != nullptr;
++	if (log) fprintf (stderr, "BZ step %d at %.2f s\n", s, Since(begun));
++	if (s >= 0 && s < Steps) step = s;
++	wake.notify_one ();
++}
++
++void BZ_LoadingStop ()
++{
++	if (painter.joinable())
++	{
++		{ std::lock_guard<std::mutex> l(lock); stop = true; }
++		wake.notify_one ();
++		painter.join ();
++		PutBar (1.f);
++	}
++	if (fb >= 0) close (fb), fb = -1;
++}
+diff --git a/src/posix/sdl/i_main.cpp b/src/posix/sdl/i_main.cpp
+index 4ae6166..982d619 100644
+--- a/src/posix/sdl/i_main.cpp
++++ b/src/posix/sdl/i_main.cpp
+@@ -44,6 +44,7 @@
+ 
+ #include "doomerrors.h"
+ #include "m_argv.h"
++#include "bz_loading.h"
+ #include "d_main.h"
+ #include "i_system.h"
+ #include "i_video.h"
+@@ -203,9 +204,11 @@ int main (int argc, char **argv)
+ 		progdir = "./";
+ 	}
+ 	
++	BZ_LoadingStart();
+ 	I_StartupJoysticks();
+ 
+ 	const int result = D_DoomMain();
++	BZ_LoadingStop();
+ 
+ 	SDL_Quit();
+ 
 diff --git a/src/posix/sdl/sdlvideo.cpp b/src/posix/sdl/sdlvideo.cpp
 index 8cae687..9d27f1a 100644
 --- a/src/posix/sdl/sdlvideo.cpp
@@ -531,6 +1071,68 @@ index 2593d1c..f3b8753 100644
  				return numret;
  			}
  		}
+diff --git a/src/sound/backend/oalsound.cpp b/src/sound/backend/oalsound.cpp
+index f3c36e8..3e57dd9 100644
+--- a/src/sound/backend/oalsound.cpp
++++ b/src/sound/backend/oalsound.cpp
+@@ -1051,9 +1051,57 @@ SoundHandle OpenALSoundRenderer::LoadSoundRaw(uint8_t *sfxdata, int length, int
+ 	return retval;
+ }
+ 
++// BrutalZero: a plain PCM WAV needs no decoder. libsndfile takes it through floats, which made
++// a level's sounds 3.5 s of the CardputerZero's loading time.
++static const uint8_t *BZ_PlainWave(const uint8_t *data, uint32_t length, int &rate, int &channels, int &bits, uint32_t &size)
++{
++	auto u16 = [](const uint8_t *p) { return uint32_t(p[0] | p[1] << 8); };
++	auto u32 = [](const uint8_t *p) { return uint32_t(p[0] | p[1] << 8 | p[2] << 16 | uint32_t(p[3]) << 24); };
++	if (length < 44 || memcmp(data, "RIFF", 4) != 0 || memcmp(data + 8, "WAVE", 4) != 0) return nullptr;
++	bool known = false;
++	for (uint32_t at = 12; at + 8 <= length; )
++	{
++		const uint8_t *chunk = data + at;
++		const uint32_t len = u32(chunk + 4);
++		if (memcmp(chunk, "data", 4) == 0)
++		{
++			size = MIN<uint32_t>(len, length - at - 8);
++			size -= size % (channels * bits / 8);
++			return known && size > 0 ? chunk + 8 : nullptr;
++		}
++		// Loop points and anything unusual go the long way.
++		if (memcmp(chunk, "smpl", 4) == 0 || memcmp(chunk, "LIST", 4) == 0) return nullptr;
++		if (memcmp(chunk, "fmt ", 4) == 0)
++		{
++			if (len < 16 || at + 24 > length || u16(chunk + 8) != 1) return nullptr;
++			channels = u16(chunk + 10); rate = u32(chunk + 12); bits = u16(chunk + 22);
++			if (channels < 1 || channels > 2 || (bits != 8 && bits != 16)) return nullptr;
++			known = true;
++		}
++		if (!known || len > length - at - 8) return nullptr;
++		at += 8 + len + (len & 1);
++	}
++	return nullptr;
++}
++
+ SoundHandle OpenALSoundRenderer::LoadSound(uint8_t *sfxdata, int length)
+ {
+ 	SoundHandle retval = { NULL };
++	int rate = 0, channels = 1, bits = 16;
++	uint32_t size = 0;
++	if (const uint8_t *pcm = BZ_PlainWave(sfxdata, length, rate, channels, bits, size))
++	{
++		ALuint plain = 0;
++		alGenBuffers(1, &plain);
++		alBufferData(plain, channels == 2 ? (bits == 16 ? AL_FORMAT_STEREO16 : AL_FORMAT_STEREO8) : (bits == 16 ? AL_FORMAT_MONO16 : AL_FORMAT_MONO8), pcm, size, rate);
++		if (getALError() == AL_NO_ERROR)
++		{
++			retval.data = MAKE_PTRID(plain);
++			return retval;
++		}
++		alDeleteBuffers(1, &plain);
++		getALError();
++	}
+ 	ALenum format = AL_NONE;
+ 	ChannelConfig chans;
+ 	SampleType type;
 diff --git a/src/sound/s_doomsound.cpp b/src/sound/s_doomsound.cpp
 index 2a88b0d..5a722bd 100644
 --- a/src/sound/s_doomsound.cpp
@@ -627,7 +1229,7 @@ index a17a497..f702ad0 100644
  		std::unique_ptr<RenderMemory> FrameMemory;
  		std::unique_ptr<RenderOpaquePass> OpaquePass;
 diff --git a/src/swrenderer/r_swrenderer.cpp b/src/swrenderer/r_swrenderer.cpp
-index 0a2dded..e8d0807 100644
+index 0a2dded..c809c1c 100644
 --- a/src/swrenderer/r_swrenderer.cpp
 +++ b/src/swrenderer/r_swrenderer.cpp
 @@ -49,6 +49,7 @@
@@ -638,16 +1240,20 @@ index 0a2dded..e8d0807 100644
  #include "g_levellocals.h"
  
  // [BB] Use ZDoom's freelook limit for the software renderer.
-@@ -93,6 +94,8 @@ void FSoftwareRenderer::Init()
+@@ -93,6 +94,12 @@ void FSoftwareRenderer::Init()
  	InitSWColorMaps();		
  }
  
++#include <algorithm>
++#include <utility>
++#include <vector>
++
 +CVAR(Bool, r_precacheaddons, true, CVAR_ARCHIVE)
 +
  void FSoftwareRenderer::PrecacheTexture(FTexture *tex, int cache)
  {
  	bool isbgra = screen->IsBgra();
-@@ -163,6 +166,21 @@ void FSoftwareRenderer::Precache(uint8_t *texhitlist, TMap<PClassActor*, bool> &
+@@ -163,15 +170,41 @@ void FSoftwareRenderer::Precache(uint8_t *texhitlist, TMap<PClassActor*, bool> &
  	}
  	delete[] spritelist;
  
@@ -667,10 +1273,17 @@ index 0a2dded..e8d0807 100644
 +	}
 +
  	int cnt = TexMan.NumTextures();
++	// BrutalZero: in the order they lie on the card, which reads about twice as fast that way.
++	std::vector<std::pair<int, int>> order;
  	for (int i = cnt - 1; i >= 0; i--)
  	{
-@@ -170,8 +188,13 @@ void FSoftwareRenderer::Precache(uint8_t *texhitlist, TMap<PClassActor*, bool> &
+-		PrecacheTexture(TexMan.ByIndex(i), texhitlist[i]);
++		FTexture *tex = TexMan.ByIndex(i);
++		if (tex != nullptr && texhitlist[i] != 0) order.emplace_back(tex->GetSourceLump(), i);
++		else PrecacheTexture(tex, 0);
  	}
++	std::sort(order.begin(), order.end());
++	for (auto &o : order) PrecacheTexture(TexMan.ByIndex(o.second), texhitlist[o.second]);
  }
  
 +// BrutalZero: time spent drawing the view (d_main.cpp)
@@ -683,7 +1296,7 @@ index 0a2dded..e8d0807 100644
  	if (r_polyrenderer)
  	{
  		PolyRenderer::Instance()->Viewpoint = r_viewpoint;
-@@ -190,6 +213,7 @@ void FSoftwareRenderer::RenderView(player_t *player)
+@@ -190,6 +223,7 @@ void FSoftwareRenderer::RenderView(player_t *player)
  	}
  
  	FCanvasTextureInfo::UpdateAll();
@@ -692,15 +1305,33 @@ index 0a2dded..e8d0807 100644
  
  void FSoftwareRenderer::RemapVoxels()
 diff --git a/src/swrenderer/scene/r_opaque_pass.cpp b/src/swrenderer/scene/r_opaque_pass.cpp
-index 12e1ab2..769e90d 100644
+index 12e1ab2..dd6620a 100644
 --- a/src/swrenderer/scene/r_opaque_pass.cpp
 +++ b/src/swrenderer/scene/r_opaque_pass.cpp
-@@ -900,8 +900,12 @@ namespace swrenderer
+@@ -1,3 +1,4 @@
++#include "actorinlines.h"
+ //-----------------------------------------------------------------------------
+ //
+ // Copyright 1993-1996 id Software
+@@ -122,6 +123,8 @@ CUSTOM_CVAR(Float, r_model_distance_cull, 1024, 0/*CVAR_ARCHIVE | CVAR_GLOBALCON
+ 	}
+ }
+ 
++extern float r_fxscale;	// BrutalZero: how much of the effects there is time for (d_main.cpp)
++
+ namespace swrenderer
+ {
+ 	RenderOpaquePass::RenderOpaquePass(RenderThread *thread) : renderline(thread)
+@@ -900,8 +903,16 @@ namespace swrenderer
  		for (auto p = sec->touching_renderthings; p != nullptr; p = p->m_snext)
  		{
  			auto thing = p->m_thing;
 -			if (SeenActors.find(thing) != SeenActors.end()) continue;
 -			SeenActors.insert(thing);
++			// BrutalZero: in a heavy fight most blood in the air falls to the pixel budget anyway. Choose what to
++			// leave out here, always the same specks, before working out where on the screen each one would be.
++			if (r_fxscale < 0.4f && !thing->Vel.isZero() && BZ_IsLooks(thing) &&
++				(uint32_t(uintptr_t(thing) >> 5) * 2654435761u >> 27) > 5 + r_fxscale * 64) continue;
 +			// BrutalZero: an actor in one sector only can't come up twice, and that is most of them.
 +			auto only = thing->touching_rendersectors;
 +			if (only == nullptr || only->m_tnext != nullptr)
@@ -710,7 +1341,7 @@ index 12e1ab2..769e90d 100644
  			//if (thing->validcount == validcount) continue;
  			//thing->validcount = validcount;
  
-@@ -941,7 +945,7 @@ namespace swrenderer
+@@ -941,7 +952,7 @@ namespace swrenderer
  				ThingSprite sprite;
  				int spritenum = thing->sprite;
  				bool isPicnumOverride = thing->picnum.isValid();
@@ -719,7 +1350,7 @@ index 12e1ab2..769e90d 100644
  				if (r_modelscene && r_models_carmack && modelframe && (thing->Pos() - Thread->Viewport->viewpoint.Pos).LengthSquared() < model_distance_cull)
  				{
  					DVector3 pos = thing->InterpolatedPosition(Thread->Viewport->viewpoint.TicFrac);
-@@ -1096,7 +1100,11 @@ namespace swrenderer
+@@ -1096,7 +1107,11 @@ namespace swrenderer
  			else
  			{
  				auto &viewpoint = Thread->Viewport->viewpoint;
@@ -774,7 +1405,7 @@ index 74d00c1..3528a3d 100644
  		thread->Clip3D->Cleanup();
  		thread->Clip3D->ResetClip(); // reset clips (floor/ceiling)
 diff --git a/src/swrenderer/things/r_sprite.cpp b/src/swrenderer/things/r_sprite.cpp
-index 396e853..f874743 100644
+index 396e853..abd2088 100644
 --- a/src/swrenderer/things/r_sprite.cpp
 +++ b/src/swrenderer/things/r_sprite.cpp
 @@ -1,3 +1,4 @@
@@ -782,7 +1413,7 @@ index 396e853..f874743 100644
  //-----------------------------------------------------------------------------
  //
  // Copyright 1993-1996 id Software
-@@ -70,6 +71,13 @@
+@@ -70,6 +71,16 @@
  EXTERN_CVAR(Bool, r_fullbrightignoresectorcolor)
  EXTERN_CVAR(Bool, gl_light_sprites)
  
@@ -793,10 +1424,13 @@ index 396e853..f874743 100644
 +CVAR(Int, r_fxlayers, 3, CVAR_ARCHIVE)			// layers of lying blood and debris on any spot. 0 = no limit
 +extern float r_fxscale;
 +
++// Living monsters are drawn this many light levels brighter, to stand out in the dark on a small screen.
++CVAR(Int, r_monsterlight, 40, CVAR_ARCHIVE)
++
  namespace swrenderer
  {
  	void RenderSprite::Project(RenderThread *thread, AActor *thing, const DVector3 &pos, FTexture *tex, const DVector2 &spriteScale, int renderflags, WaterFakeSide fakeside, F3DFloor *fakefloor, F3DFloor *fakeceiling, sector_t *current_sector, int spriteshade, bool foggy, FDynamicColormap *basecolormap, bool isSpriteShadow)
-@@ -171,6 +179,42 @@ namespace swrenderer
+@@ -171,6 +182,42 @@ namespace swrenderer
  		if ((x2 < renderportal->WindowLeft || x2 <= x1))
  			return;
  
@@ -839,6 +1473,16 @@ index 396e853..f874743 100644
  		xscale = spriteScale.X * xscale / tex->Scale.X;
  		fixed_t iscale = (fixed_t)(FRACUNIT / xscale); // Round towards zero to avoid wrapping in edge cases
  
+@@ -308,6 +355,9 @@ namespace swrenderer
+ 			vis->dynlightcolor = 0;
+ 		}
+ 
++		if (r_monsterlight > 0 && (thing->flags3 & MF3_ISMONSTER) && thing->health > 0 && !isSpriteShadow)
++			spriteshade -= r_monsterlight * (FRACUNIT * NUMCOLORMAPS / 128);
++
+ 		vis->Light.SetColormap(thread->Light->SpriteGlobVis(foggy) / MAX(tz, MINZ), spriteshade, basecolormap, fullbright, invertcolormap, fadeToBlack);
+ 
+ 		thread->SpriteList->Push(vis);
 diff --git a/src/swrenderer/viewport/r_spritedrawer.cpp b/src/swrenderer/viewport/r_spritedrawer.cpp
 index 7647d67..407a9d9 100644
 --- a/src/swrenderer/viewport/r_spritedrawer.cpp
@@ -896,3 +1540,552 @@ index f6a3aae..ae98614 100644
  
  		typedef void(SWPixelFormatDrawers::*SpriteDrawerFunc)(const SpriteDrawerArgs &args);
  		SpriteDrawerFunc colfunc;
+diff --git a/src/textures/bzrawtexture.cpp b/src/textures/bzrawtexture.cpp
+new file mode 100644
+index 0000000..41e4624
+--- /dev/null
++++ b/src/textures/bzrawtexture.cpp
+@@ -0,0 +1,219 @@
++// BrutalZero: pictures that need no decoding, and an index of them.
++//
++// The mod and the maps hold some 7000 PNGs and Doom patches. Opening them all took 3 s of the
++// CardputerZero's start, and decoding those of a level 2.5 s more. tools/raw_art.py turns them into
++// this: a 16-byte header, then the pixels as the software renderer wants them, columns of palette
++// indices with 0 as the hole, packed as one LZ4 block (the card reads 22 MB/s, LZ4 unpacks many times that).
++//
++//   "BZT2", width, height, left offset, top offset (16 bits each), flags (32 bits; 1 = has holes)
++//
++// Reading only the headers still meant thousands of small reads all over the card, 0.65 ms each. So the
++// package brings them in one file, pictures.idx, which the engine writes itself when it is run with
++// BZMAKEINDEX=<file>. An entry counts only if file name, number of lumps, place and length all match.
++
++#include <unordered_map>
++#include <thread>
++#include <fcntl.h>
++#include <unistd.h>
++#include "files.h"
++#include "w_wad.h"
++#include "m_swap.h"
++#include "m_crc32.h"
++#include "cmdlib.h"
++#include "textures/textures.h"
++#include "v_palette.h"
++#include "v_text.h"
++#include "bitmap.h"
++
++static bool UnpackLZ4 (const uint8_t *in, size_t insize, uint8_t *out, size_t outsize)
++{
++	const uint8_t *const inend = in + insize;
++	uint8_t *const start = out, *const outend = out + outsize;
++	auto length = [&](size_t n) -> size_t
++	{
++		if (n == 15) for (uint8_t b = 255; b == 255; n += b) { if (in >= inend) return SIZE_MAX / 2; b = *in++; }
++		return n;
++	};
++	while (in < inend)
++	{
++		const uint8_t token = *in++;
++		size_t n = length (token >> 4);
++		if (n > size_t(inend - in) || n > size_t(outend - out)) return false;
++		memcpy (out, in, n);
++		in += n; out += n;
++		if (in == inend) break;					// the last sequence has no match
++		if (inend - in < 2) return false;
++		const size_t back = in[0] | in[1] << 8;
++		in += 2;
++		n = length (token & 15) + 4;
++		if (back == 0 || back > size_t(out - start) || n > size_t(outend - out)) return false;
++		if (back == 1) { memset (out, out[-1], n); out += n; }
++		else if (back >= n) { memcpy (out, out - back, n); out += n; }
++		else for (; n > 0; n--, out++) *out = out[-ptrdiff_t(back)];
++	}
++	return out == outend;
++}
++
++class FBZRawTexture : public FWorldTexture
++{
++public:
++	FBZRawTexture (int lumpnum, const uint16_t *head) : FWorldTexture (nullptr, lumpnum)
++	{
++		Width = LittleShort(head[2]);
++		Height = LittleShort(head[3]);
++		LeftOffset = (short)LittleShort(head[4]);
++		TopOffset = (short)LittleShort(head[5]);
++		bMasked = LittleShort(head[6]) & 1;
++		CalcBitSize ();
++	}
++
++	uint8_t *MakeTexture (FRenderStyle style) override
++	{
++		const int size = Width * Height;
++		// Patches keep a little room below, in case somebody repeats an odd height.
++		auto pixels = new uint8_t[size + (1 << HeightBits)];
++		memset (pixels + size, 0, size_t(1) << HeightBits);
++		auto lump = Wads.OpenLumpReader (SourceLump);
++		static TArray<uint8_t> packed;			// pictures are only made on the main thread
++		packed.Resize (MAX<int> (lump.GetLength(), 16));
++		if (lump.Read (&packed[0], packed.Size()) != (long)packed.Size() ||
++			!UnpackLZ4 (&packed[16], packed.Size() - 16, pixels, size))
++		{
++			memset (pixels, 0, size);
++			Printf (TEXTCOLOR_RED "Picture %s is damaged\n", Wads.GetLumpFullName (SourceLump));
++		}
++		if (style.Flags & STYLEF_RedIsAlpha)
++		{
++			for (int i = 0; i < size; i++)
++			{
++				const PalEntry c = GPalette.BaseColors[pixels[i]];
++				pixels[i] = pixels[i] == 0 ? 0 : Luminance(c.r, c.g, c.b);
++			}
++		}
++		return pixels;
++	}
++
++	FTextureFormat GetFormat () override { return TEX_Pal; }
++	bool UseBasePalette () override { return true; }
++};
++
++struct BZPicture { uint64_t key; int32_t length, usetype; uint16_t head[8]; };	// head all 0: not a picture
++static std::unordered_map<uint64_t, BZPicture> BZIndex;
++static TArray<BZPicture> BZNewIndex;
++static int BZIndexState = 0;					// 1 = in use, 2 = being made
++
++static uint64_t PictureKey (int lumpnum)
++{
++	static int wad = -1; static uint64_t key; static int first;
++	const int now = Wads.GetLumpFile (lumpnum);
++	if (now != wad)
++	{
++		wad = now; first = Wads.GetFirstLump (wad);
++		const char *name = Wads.GetWadName (wad);
++		key = uint64_t(CalcCRC32 ((const uint8_t *)name, (unsigned)strlen (name)) ^ (Wads.GetLastLump (wad) - first)) << 32;
++	}
++	return key | uint32_t(lumpnum - first);
++}
++
++// Returns false if the lump has to be opened to find out what it is.
++bool BZ_PictureFromIndex (int lumpnum, ETextureType usetype, FTexture *&tex)
++{
++	tex = nullptr;
++	if (BZIndexState == 0)
++	{
++		BZIndexState = 1;
++		if (getenv ("BZMAKEINDEX") != nullptr) BZIndexState = 2;
++		FileReader fr;
++		FString path = progdir + "pictures.idx";
++		char magic[4];
++		if (BZIndexState == 1 && fr.OpenFile (path) && fr.Read (magic, 4) == 4 && memcmp (magic, "BZI1", 4) == 0)
++		{
++			TArray<BZPicture> all;
++			all.Resize (unsigned(fr.GetLength() - 4) / sizeof(BZPicture));
++			const long size = long(all.Size() * sizeof(BZPicture));
++			if (size > 0 && fr.Read (&all[0], size) == size)
++			{
++				BZIndex.reserve (all.Size());
++				for (auto &p : all) BZIndex[p.key] = p;
++			}
++		}
++	}
++	if (BZIndexState == 2) return false;
++	auto found = BZIndex.find (PictureKey (lumpnum));
++	if (found == BZIndex.end()) return false;
++	const BZPicture &p = found->second;
++	if (p.length != Wads.LumpLength (lumpnum)) return false;
++	if (p.head[0] == 0) return p.usetype == (int)usetype;
++	tex = new FBZRawTexture (lumpnum, p.head);
++	return true;
++}
++
++FTexture *BZRawTexture_TryCreate (FileReader &file, int lumpnum)
++{
++	uint16_t head[8];
++	file.Seek (0, FileReader::SeekSet);
++	if (file.GetLength() <= 16 || file.Read (head, 16) != 16 || memcmp (head, "BZT2", 4) != 0) return nullptr;
++	if (head[2] == 0 || head[3] == 0) return nullptr;
++	return new FBZRawTexture (lumpnum, head);
++}
++
++// Called for every lump that was opened: tex is what came out of it.
++void BZ_NotePicture (int lumpnum, ETextureType usetype, FTexture *tex)
++{
++	if (BZIndexState != 2) return;
++	BZPicture p = {};
++	p.key = PictureKey (lumpnum); p.length = Wads.LumpLength (lumpnum); p.usetype = (int)usetype;
++	if (tex != nullptr)
++	{
++		auto lump = Wads.OpenLumpReader (lumpnum);
++		if (lump.Read (p.head, 16) != 16 || memcmp (p.head, "BZT2", 4) != 0) return;
++	}
++	BZNewIndex.Push (p);
++}
++
++void BZ_SaveIndex ()
++{
++	if (BZIndexState != 2) return;
++	FILE *f = fopen (getenv ("BZMAKEINDEX"), "wb");
++	if (f == nullptr) return;
++	fwrite ("BZI1", 1, 4, f);
++	if (BZNewIndex.Size() > 0) fwrite (&BZNewIndex[0], sizeof(BZPicture), BZNewIndex.Size(), f);
++	fclose (f);
++	BZNewIndex.Reset ();
++}
++
++// While the scripts compile the card has nothing to do: let it bring in the add-ons for the first level.
++void BZ_ReadAhead ()
++{
++	TArray<FString> files;
++	for (int i = Wads.GetIwadNum() + 1; i < Wads.GetNumWads(); i++) files.Push (Wads.GetWadFullName (i));
++	std::thread ([](std::vector<std::string> names)
++	{
++		std::vector<char> buffer (256 * 1024);
++		for (auto &name : names)
++		{
++			const int fd = open (name.c_str(), O_RDONLY | O_CLOEXEC);
++			if (fd < 0) continue;
++			posix_fadvise (fd, 0, 0, POSIX_FADV_SEQUENTIAL);
++			while (read (fd, buffer.data(), buffer.size()) > 0) {}
++			close (fd);
++		}
++	}, [&]{ std::vector<std::string> n; for (auto &f : files) n.push_back (f.GetChars()); return n; } ()).detach ();
++}
++
++#include "c_dispatch.h"
++
++// For the build's check that converted pictures equal the ones they came from.
++CCMD (bz_picsums)
++{
++	for (int i = 1; i < TexMan.NumTextures(); i++)
++	{
++		FTexture *tex = TexMan.ByIndex (i);
++		if (tex == nullptr || tex->UseType == ETextureType::Null || tex->GetWidth() <= 0 || tex->GetWidth() > 4096) continue;
++		const uint8_t *pixels = tex->GetPixels (DefaultRenderStyle());
++		fprintf (stderr, "PIC %s type %d size %dx%d at %d,%d scale %g %g holes %d sum %08x\n", tex->Name.GetChars(), (int)tex->UseType,
++			tex->GetWidth(), tex->GetHeight(), tex->LeftOffset, tex->TopOffset, tex->Scale.X, tex->Scale.Y, tex->bMasked,
++			pixels == nullptr ? 0 : (unsigned)CalcCRC32 (pixels, tex->GetWidth() * tex->GetHeight()));
++		tex->Unload ();
++	}
++}
+diff --git a/src/textures/pngtexture.cpp b/src/textures/pngtexture.cpp
+index 95dc3f3..8d75856 100644
+--- a/src/textures/pngtexture.cpp
++++ b/src/textures/pngtexture.cpp
+@@ -75,6 +75,9 @@ protected:
+ 	int PaletteSize = 0;
+ 	uint32_t StartOfIDAT = 0;
+ 	uint32_t StartOfPalette = 0;
++	uint32_t StartOfTrans = 0;
++	int TransSize = 0;
++	void MatchPalette(FileReader *lump);
+ };
+ 
+ 
+@@ -271,6 +274,8 @@ FPNGTexture::FPNGTexture (FileReader &lump, int lumpnum, const FString &filename
+ 			break;
+ 
+ 		case MAKE_ID('t','R','N','S'):
++			StartOfTrans = (uint32_t)lump.Tell();
++			TransSize = MIN<int> (len, 256);
+ 			lump.Read (trans, len);
+ 			HaveTrans = true;
+ 			// Save for colortype 2
+@@ -308,15 +313,11 @@ FPNGTexture::FPNGTexture (FileReader &lump, int lumpnum, const FString &filename
+ 		break;
+ 
+ 	case 3:		// Paletted
+-		PaletteMap = new uint8_t[PaletteSize];
+-		GPalette.MakeRemap (p.palette, PaletteMap, trans, PaletteSize);
++		// BrutalZero: the palette is matched when the picture is first drawn. Doing it here for every
++		// picture in the game took 2 s of the CardputerZero's loading time.
+ 		for (i = 0; i < PaletteSize; ++i)
+ 		{
+-			if (trans[i] == 0)
+-			{
+-				bMasked = true;
+-				PaletteMap[i] = 0;
+-			}
++			if (trans[i] == 0) bMasked = true;
+ 		}
+ 		break;
+ 
+@@ -394,6 +395,24 @@ void FPNGTexture::ReadAlphaRemap(FileReader *lump, uint8_t *alpharemap)
+ //
+ //==========================================================================
+ 
++void FPNGTexture::MatchPalette (FileReader *lump)
++{
++	uint32_t colors[256];
++	uint8_t rgb[256][3], trans[256];
++	memset (trans, 255, 256);
++	lump->Seek (StartOfPalette, FileReader::SeekSet);
++	lump->Read (rgb, PaletteSize * 3);
++	if (TransSize > 0)
++	{
++		lump->Seek (StartOfTrans, FileReader::SeekSet);
++		lump->Read (trans, TransSize);
++	}
++	for (int i = 0; i < PaletteSize; i++) colors[i] = MAKERGB(rgb[i][0], rgb[i][1], rgb[i][2]);
++	auto map = new uint8_t[PaletteSize];
++	GPalette.MakeRemap (colors, map, trans, PaletteSize);
++	PaletteMap = map;
++}
++
+ uint8_t *FPNGTexture::MakeTexture (FRenderStyle style)
+ {
+ 	FileReader *lump;
+@@ -410,6 +429,8 @@ uint8_t *FPNGTexture::MakeTexture (FRenderStyle style)
+ 		lump = &fr;
+ 	}
+ 
++	if (ColorType == 3 && PaletteMap == nullptr) MatchPalette (lump);
++
+ 	auto Pixels = new uint8_t[Width*Height];
+ 	if (StartOfIDAT == 0)
+ 	{
+diff --git a/src/textures/texture.cpp b/src/textures/texture.cpp
+index 3a54cd2..d273b9b 100644
+--- a/src/textures/texture.cpp
++++ b/src/textures/texture.cpp
+@@ -68,6 +68,7 @@ void FTexture::InitGrayMap()
+ 
+ FTexture *IMGZTexture_TryCreate(FileReader &, int lumpnum);
+ FTexture *PNGTexture_TryCreate(FileReader &, int lumpnum);
++FTexture *BZRawTexture_TryCreate(FileReader &, int lumpnum);
+ FTexture *JPEGTexture_TryCreate(FileReader &, int lumpnum);
+ FTexture *DDSTexture_TryCreate(FileReader &, int lumpnum);
+ FTexture *PCXTexture_TryCreate(FileReader &, int lumpnum);
+@@ -81,9 +82,14 @@ FTexture *AutomapTexture_TryCreate(FileReader &, int lumpnum);
+ 
+ // Examines the lump contents to decide what type of texture to create,
+ // and creates the texture.
++// BrutalZero (bzrawtexture.cpp)
++bool BZ_PictureFromIndex (int lumpnum, ETextureType usetype, FTexture *&tex);
++void BZ_NotePicture (int lumpnum, ETextureType usetype, FTexture *tex);
++
+ FTexture * FTexture::CreateTexture (int lumpnum, ETextureType usetype)
+ {
+ 	static TexCreateInfo CreateInfo[]={
++		{ BZRawTexture_TryCreate,		ETextureType::Any },
+ 		{ IMGZTexture_TryCreate,		ETextureType::Any },
+ 		{ PNGTexture_TryCreate,			ETextureType::Any },
+ 		{ JPEGTexture_TryCreate,		ETextureType::Any },
+@@ -99,15 +105,22 @@ FTexture * FTexture::CreateTexture (int lumpnum, ETextureType usetype)
+ 
+ 	if (lumpnum == -1) return NULL;
+ 
+-	auto data = Wads.OpenLumpReader (lumpnum);
++	// BrutalZero: most pictures are known from the index and need not be opened.
++	FTexture *known;
++	const bool indexed = BZ_PictureFromIndex (lumpnum, usetype, known);
++	if (indexed && known == nullptr) return nullptr;
++
++	FileReader data;
++	if (!indexed) data = Wads.OpenLumpReader (lumpnum);
+ 
+ 	for(size_t i = 0; i < countof(CreateInfo); i++)
+ 	{
+ 		if ((CreateInfo[i].usetype == usetype || CreateInfo[i].usetype == ETextureType::Any))
+ 		{
+-			FTexture * tex = CreateInfo[i].TryCreate(data, lumpnum);
++			FTexture * tex = indexed ? known : CreateInfo[i].TryCreate(data, lumpnum);
+ 			if (tex != NULL) 
+ 			{
++				if (!indexed) BZ_NotePicture (lumpnum, usetype, tex);
+ 				tex->UseType = usetype;
+ 				if (usetype == ETextureType::Flat) 
+ 				{
+@@ -132,6 +145,7 @@ FTexture * FTexture::CreateTexture (int lumpnum, ETextureType usetype)
+ 			}
+ 		}
+ 	}
++	BZ_NotePicture (lumpnum, usetype, nullptr);
+ 	return NULL;
+ }
+ 
+diff --git a/src/v_palette.cpp b/src/v_palette.cpp
+index f364bd2..3223c01 100644
+--- a/src/v_palette.cpp
++++ b/src/v_palette.cpp
+@@ -32,6 +32,7 @@
+ **
+ */
+ 
++#include <atomic>
+ #include "g_level.h"
+ 
+ #include <stddef.h>
+@@ -67,7 +68,6 @@ FColorMatcher ColorMatcher;
+ int		BlendR, BlendG, BlendB, BlendA;
+ 
+ static int sortforremap (const void *a, const void *b);
+-static int sortforremap2 (const void *a, const void *b);
+ 
+ /**************************/
+ /* Gamma correction stuff */
+@@ -141,8 +141,11 @@ FPalette::FPalette (const uint8_t *colors)
+ 	SetPalette (colors);
+ }
+ 
++static std::atomic<uint32_t> MatchCache[8192];	// see MakeRemap
++
+ void FPalette::SetPalette (const uint8_t *colors)
+ {
++	for (auto &entry : MatchCache) entry = 0;
+ 	for (int i = 0; i < 256; i++, colors += 3)
+ 	{
+ 		BaseColors[i] = PalEntry (colors[0], colors[1], colors[2]);
+@@ -220,91 +223,32 @@ static int sortforremap (const void *a, const void *b)
+ 	return (*(const uint32_t *)a & 0xFFFFFF) - (*(const uint32_t *)b & 0xFFFFFF);
+ }
+ 
+-struct RemappingWork
+-{
+-	uint32_t Color;
+-	uint8_t Foreign;	// 0 = local palette, 1 = foreign palette
+-	uint8_t PalEntry;	// Entry # in the palette
+-	uint8_t Pad[2];
+-};
+-
++// BrutalZero: the answers are kept, since pictures share most of their colours. An entry holds
++// the colour in its top 24 bits and the match, never 0, in the low 8.
+ void FPalette::MakeRemap (const uint32_t *colors, uint8_t *remap, const uint8_t *useful, int numcolors) const
+ {
+-	RemappingWork workspace[255+256];
+-	int i, j, k;
+-
+-	// Fill in workspace with the colors from the passed palette and this palette.
+-	// By sorting this array, we can quickly find exact matches so that we can
+-	// minimize the time spent calling BestColor for near matches.
+-
+-	for (i = 1; i < 256; ++i)
+-	{
+-		workspace[i-1].Color = uint32_t(BaseColors[i]) & 0xFFFFFF;
+-		workspace[i-1].Foreign = 0;
+-		workspace[i-1].PalEntry = i;
+-	}
+-	for (i = k = 0, j = 255; i < numcolors; ++i)
++	for (int i = 0; i < numcolors; ++i)
+ 	{
+-		if (useful == NULL || useful[i] != 0)
+-		{
+-			workspace[j].Color = colors[i] & 0xFFFFFF;
+-			workspace[j].Foreign = 1;
+-			workspace[j].PalEntry = i;
+-			++j;
+-			++k;
+-		}
+-		else
++		if (useful != NULL && useful[i] == 0)
+ 		{
+ 			remap[i] = 0;
++			continue;
+ 		}
+-	}
+-	qsort (workspace, j, sizeof(RemappingWork), sortforremap2);
+-
+-	// Find exact matches
+-	--j;
+-	for (i = 0; i < j; ++i)
+-	{
+-		if (workspace[i].Foreign)
++		const uint32_t color = colors[i] & 0xFFFFFF;
++		std::atomic<uint32_t> &entry = MatchCache[(color * 0x9E3779B1u) >> 19];
++		uint32_t known = entry.load (std::memory_order_relaxed);
++		if (known == 0 || known >> 8 != color)
+ 		{
+-			if (!workspace[i+1].Foreign && workspace[i].Color == workspace[i+1].Color)
+-			{
+-				remap[workspace[i].PalEntry] = workspace[i+1].PalEntry;
+-				workspace[i].Foreign = 2;
+-				++i;
+-				--k;
+-			}
+-		}
+-	}
+-
+-	// Find near matches
+-	if (k > 0)
+-	{
+-		for (i = 0; i <= j; ++i)
+-		{
+-			if (workspace[i].Foreign == 1)
+-			{
+-				remap[workspace[i].PalEntry] = BestColor ((uint32_t *)BaseColors,
+-					RPART(workspace[i].Color), GPART(workspace[i].Color), BPART(workspace[i].Color),
+-					1, 255);
+-			}
++			int match = 1;
++			while (match < 256 && (uint32_t(BaseColors[match]) & 0xFFFFFF) != color) ++match;
++			if (match == 256) match = BestColor ((uint32_t *)BaseColors, RPART(color), GPART(color), BPART(color), 1, 255);
++			known = color << 8 | match;
++			entry.store (known, std::memory_order_relaxed);
+ 		}
++		remap[i] = uint8_t(known);
+ 	}
+ }
+ 
+-static int sortforremap2 (const void *a, const void *b)
+-{
+-	const RemappingWork *ap = (const RemappingWork *)a;
+-	const RemappingWork *bp = (const RemappingWork *)b;
+-
+-	if (ap->Color == bp->Color)
+-	{
+-		return bp->Foreign - ap->Foreign;
+-	}
+-	else
+-	{
+-		return ap->Color - bp->Color;
+-	}
+-}
+ 
+ void ReadPalette(int lumpnum, uint8_t *buffer)
+ {
+diff --git a/src/v_video.cpp b/src/v_video.cpp
+index a018da7..eead997 100644
+--- a/src/v_video.cpp
++++ b/src/v_video.cpp
+@@ -42,6 +42,7 @@
+ 
+ #include <stdio.h>
+ 
++#include <thread>
+ #include "i_system.h"
+ #include "x86.h"
+ #include "i_video.h"
+@@ -586,18 +587,24 @@ int V_GetColor(const uint32_t *palette, FScanner &sc)
+ 
+ static void BuildTransTable (const PalEntry *palette)
+ {
+-	int r, g, b;
+-
+-	// create the RGB555 lookup table
+-	for (r = 0; r < 32; r++)
+-		for (g = 0; g < 32; g++)
+-			for (b = 0; b < 32; b++)
+-				RGB32k.RGB[r][g][b] = ColorMatcher.Pick ((r<<3)|(r>>2), (g<<3)|(g>>2), (b<<3)|(b>>2));
+-	// create the RGB666 lookup table
+-	for (r = 0; r < 64; r++)
+-		for (g = 0; g < 64; g++)
+-			for (b = 0; b < 64; b++)
+-				RGB256k.RGB[r][g][b] = ColorMatcher.Pick ((r<<2)|(r>>4), (g<<2)|(g>>4), (b<<2)|(b>>4));
++	// Nearest colours for RGB555 and RGB666. BrutalZero: a quarter of the reds on each core.
++	std::thread workers[4];
++	for (int t = 0; t < 4; t++)
++	{
++		workers[t] = std::thread([t]()
++		{
++			int r, g, b;
++			for (r = t; r < 32; r += 4)
++				for (g = 0; g < 32; g++)
++					for (b = 0; b < 32; b++)
++						RGB32k.RGB[r][g][b] = ColorMatcher.Pick ((r<<3)|(r>>2), (g<<3)|(g>>2), (b<<3)|(b>>2));
++			for (r = t; r < 64; r += 4)
++				for (g = 0; g < 64; g++)
++					for (b = 0; b < 64; b++)
++						RGB256k.RGB[r][g][b] = ColorMatcher.Pick ((r<<2)|(r>>4), (g<<2)|(g>>4), (b<<2)|(b>>4));
++		});
++	}
++	for (auto &w : workers) w.join();
+ 
+ 	int x, y;
+ 

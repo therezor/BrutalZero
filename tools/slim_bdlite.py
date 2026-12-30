@@ -9,7 +9,9 @@ A TEXTURES lump scales the small art back up, so nothing changes size in the gam
 Usage: slim_bdlite.py bdlite.pk3 out.pk3      (needs Pillow and ffmpeg)
 """
 import concurrent.futures as cf, io, os, struct, subprocess, sys, zipfile
-from PIL import Image
+from PIL import Image, ImageFile
+
+ImageFile.LOAD_TRUNCATED_IMAGES = True      # half of BDLite's PNGs have a wrong checksum on their offsets; the engine never looks
 
 # folder -> longest side allowed. Monsters, weapons and items keep their full art.
 LIMIT = {"flares": 48, "smoke": 64, "sfx": 64, "flames": 64, "particles": 32, "gore": 96}
@@ -81,4 +83,4 @@ def main(src, dst):
         put("TEXTURES.bdzero", "// Written by tools/slim_bdlite.py\n" + "".join(textures))
     print(f"{art} sprites: {before / 1e6:.1f} -> {after / 1e6:.1f} MB of pixels; {len(sounds)} sounds; {os.path.getsize(dst) / 1e6:.1f} MB")
 
-main(*sys.argv[1:3])
+if __name__ == "__main__": main(*sys.argv[1:3])

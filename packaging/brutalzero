@@ -1,21 +1,12 @@
 #!/bin/sh
-# BrutalZero launcher: brutalzero west|area51|city
+# Brutal Doom launcher. Extra arguments go to the engine: brutalzero +map map31
 set -eu
 
 LIB=/usr/lib/brutalzero
 DATA=/usr/share/brutalzero
 HOMEDIR="${XDG_DATA_HOME:-$HOME/.local/share}/brutalzero"
-PACK="${1:-west}"
-[ $# -gt 0 ] && shift
 
-case $PACK in
-    west)   MAPS="$DATA/maps/fistful.wad"                          LAST="$DATA/west.pk3 $DATA/west-sprites.wad" ;;
-    area51) MAPS="$DATA/maps/area51.wad"                           LAST="$DATA/area51.pk3" ;;
-    city)   MAPS="$DATA/maps/darkcvnt.wad $DATA/maps/doomcity.wad" LAST="$DATA/city.pk3" ;;
-    *) echo "usage: brutalzero west|area51|city" >&2; exit 2 ;;
-esac
-
-mkdir -p "$HOMEDIR/saves/$PACK"
+mkdir -p "$HOMEDIR/saves"
 [ -f "$HOMEDIR/brutalzero.ini" ] || cp "$DATA/brutalzero.ini" "$HOMEDIR/brutalzero.ini"
 
 # Your own Doom 2 data wins over the free Freedoom data.
@@ -26,12 +17,15 @@ for f in "$HOMEDIR/doom2.wad" "$HOMEDIR/DOOM2.WAD"; do [ -f "$f" ] && IWAD=$f; d
 MOD="$DATA/bdlite.pk3"
 [ -f "$HOMEDIR/mod.pk3" ] && MOD="$HOMEDIR/mod.pk3"
 
+# With nothing else asked for, open on the menu.
+[ $# -gt 0 ] || set -- +menu_main
+
 cd "$HOMEDIR"
 export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-KMSDRM}"
+export BZLOADPIC="$DATA/loading.565"        # shown with a moving bar until the engine has the screen
 
-# Frame-time log, for tuning: BZLOG=/tmp/frames.txt brutalzero west
-# shellcheck disable=SC2086  # the lists above hold several paths, none with spaces
-exec "$LIB/lzdoom" -iwad "$IWAD" -config "$HOMEDIR/brutalzero.ini" -savedir "$HOMEDIR/saves/$PACK" \
+# Frame-time log, for tuning: BZLOG=/tmp/frames.txt brutalzero
+exec "$LIB/lzdoom" -iwad "$IWAD" -config "$HOMEDIR/brutalzero.ini" -savedir "$HOMEDIR/saves" \
     -noautoload -nostartup -width 320 -height 170 \
-    -file $MAPS "$MOD" "$DATA/brutalzero.pk3" $LAST \
+    -file "$DATA/maps.wad" "$DATA/art.wad" "$MOD" "$DATA/brutalzero.pk3" \
     +sv_nofreelook 1 "$@"
