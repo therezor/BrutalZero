@@ -5,3 +5,4 @@ Comment=Soldiers, demons and gore in Los Angeles
 Exec=/usr/share/APPLaunch/bin/brutalzero
 Icon=share/images/brutalzero.png
 Terminal=false
+X-Gh0st-Permissions=network

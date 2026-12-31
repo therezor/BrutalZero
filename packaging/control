@@ -9,5 +9,7 @@ Depends: libasound2t64, libgcc-s1, libsdl2-2.0-0 (>= 2.0.18), libopenal1, libsnd
 Description: Brutal Doom for the CardputerZero
  BDLite on a tuned LZDoom, with the story of Extermination Day: eight
  levels on Earth, seven on Mars and a castle, a tank, a walker and a
- motorcycle to drive, and 26 guns from Project Brutality. You fight soldiers more than demons. For
- personal use: the mods and the levels are not licensed for a store.
+ motorcycle to drive, and 26 guns from Project Brutality. You fight
+ soldiers more than demons, alone or with up to three friends on the
+ same Wi-Fi. For personal use: the mods and the levels are not licensed
+ for a store.

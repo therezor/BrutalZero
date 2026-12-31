@@ -13,12 +13,12 @@ class BZ_Story : EventHandler
 	vector2 goal;
 	string goalName;
 	Actor guard;                // who keeps the way out shut
-	bool captainSpoke, held;
+	bool captainSpoke, held[MAXPLAYERS];
 
 	static void Say(string name, string words, int tics = 0)
 	{
 		let me = BZ_Story(EventHandler.Find("BZ_Story"));
-		if (!me) return;
+		if (!me || deathmatch) return;
 		words = StringTable.Localize(words, false);
 		if (tics == 0) tics = 50 + words.Length() * 3 / 2;          // about 20 letters a second
 		// in pages of two or three lines, so that you still see who shoots at you
@@ -44,6 +44,7 @@ class BZ_Story : EventHandler
 	{
 		if (e.IsReopen) return;
 		captainSpoke = false; guard = null;
+		if (deathmatch) return;
 		FindParts();
 		string key = "BZTASK_" .. level.mapname;
 		task = StringTable.Localize(key, false);
@@ -67,11 +68,15 @@ class BZ_Story : EventHandler
 			who.Delete(0); text.Delete(0); takes.Delete(0);
 			if (text.Size() > 0) nextAt = level.time + takes[0];
 		}
-		if (level.time % 18 == 5) FindGoal();
-		PlayerInfo p = players[consoleplayer];
-		bool press = p.cmd.buttons & BT_USE;
-		if (press && !held && p.mo && p.health > 0 && !p.mo.FindInventory("BZ_Ride")) BZ_Vehicle.TryEnter(p.mo);
-		held = press;
+		if (level.time % 18 == 5 && !deathmatch) FindGoal();
+		for (int i = 0; i < MAXPLAYERS; i++)
+		{
+			if (!playeringame[i]) continue;
+			PlayerInfo p = players[i];
+			bool press = p.cmd.buttons & BT_USE;
+			if (press && !held[i] && p.mo && p.health > 0 && !p.mo.FindInventory("BZ_Ride")) BZ_Vehicle.TryEnter(p.mo);
+			held[i] = press;
+		}
 	}
 
 	// Levels are cut into parts that only a teleporter joins: the arrow then points at the teleporter, not through the wall.
@@ -146,6 +151,7 @@ class BZ_Story : EventHandler
 		return found;
 	}
 
+	// Only for the arrow, so it may be another one on each board.
 	// The next thing to walk to: a key that you don't have, else whoever guards the way out, else the way out
 	void FindGoal()
 	{
@@ -207,7 +213,13 @@ class BZ_Story : EventHandler
 	{
 		if (automapactive) return;
 		PlayerInfo p = players[consoleplayer];
-		if (!p.mo || p.health <= 0) return;
+		if (!p.mo) return;
+		if (multiplayer && p.health > 0) Others(p, e.ViewAngle);                      // the dead see the table of scores there
+		if (p.health <= 0)
+		{
+			if (multiplayer) Lines("E: get up again", 120, Font.CR_GOLD);
+			return;
+		}
 		if (text.Size() > 0)
 		{
 			let b = SmallFont.BreakLines(text[0], 300);
@@ -235,6 +247,33 @@ class BZ_Story : EventHandler
 		Screen.DrawThickLine(int(l.x), int(l.y), int(m.x), int(m.y), 2 * k, ink);
 		Screen.DrawThickLine(int(r.x), int(r.y), int(m.x), int(m.y), 2 * k, ink);
 		Put(172, 5, goalName == "KEY" ? Font.CR_GOLD : Font.CR_GREEN, String.Format("%s %d m", goalName, int(d.Length() / 32)));
+	}
+
+	// The other players: name, health and the way to them; in a deathmatch how many each one got
+	ui void Others(PlayerInfo me, double facing)
+	{
+		static const int INK[] = { Font.CR_GREEN, Font.CR_RED, Font.CR_LIGHTBLUE, Font.CR_GOLD };
+		int row = text.Size() > 0 ? 44 : 18;
+		if (deathmatch && fraglimit > 0) Put(160 - SmallFont.StringWidth("00 of 00") / 2, 5, Font.CR_GOLD, String.Format("%d of %d", me.fragcount, fraglimit));
+		for (int i = 0; i < MAXPLAYERS; i++)
+		{
+			if (!playeringame[i] || i == consoleplayer) continue;
+			PlayerInfo p = players[i];
+			string s = p.GetUserName();
+			if (s.Length() > 12) s = s.Left(12);
+			s = s .. "  " .. (deathmatch ? String.Format("%d", p.fragcount) : p.health > 0 ? String.Format("%d", p.health) : "down");
+			if (deathmatch || !p.mo) { Right(row, INK[i % 4], s); row += 10; continue; }
+			Put(304 - SmallFont.StringWidth(s), row, INK[i % 4], s);
+			vector2 d = p.mo.pos.xy - me.mo.pos.xy;
+			double a = atan2(d.y, d.x) - facing + 90, k = SY();
+			vector2 c = (Screen.GetWidth() / 2. + 151 * k, (row + 4) * k), tip = c + (cos(a), -sin(a)) * 5 * k;
+			for (int side = -1; side < 2; side += 2)
+			{
+				vector2 end = c + (cos(a + side * 140), -sin(a + side * 140)) * 5 * k;
+				Screen.DrawThickLine(int(end.x), int(end.y), int(tip.x), int(tip.y), 2 * k, color(230, 230, 230));
+			}
+			row += 10;
+		}
 	}
 
 	// The tank gunner's sight: a cross, marks for the range below it, brackets at the sides, and whether the gun is loaded

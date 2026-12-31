@@ -18,3 +18,4 @@ CNTRLMNU_POPUPS_TITLE = "Popup keys";
 OPTMNU_REVERB = "Reverb editor";
 PLYRMNU_SWITCHONPICKUP = "New gun up";
 BZ_STORAGE = "Take what you need in the storage room, then leave.";
+TXT_LEFTWITHFRAGS = "%s left the game with %d frags";		// LZDoom has it under a misspelt name

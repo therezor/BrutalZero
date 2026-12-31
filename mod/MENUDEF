@@ -13,8 +13,9 @@ ListMenu "MainMenu"
 {
 	StaticPatch 94, 2, "M_DOOM"
 	Font "BigFont", "White"
-	Position 97, 64
+	Position 97, 56
 	TextItem "$MNU_NEWGAME", "n", "PlayerclassMenu"
+	TextItem "Multiplayer", "m", "BZ_Multiplayer"
 	TextItem "$MNU_OPTIONS", "o", "OptionsMenu"
 	TextItem "$MNU_LOADGAME", "l", "LoadGameMenu"
 	TextItem "$MNU_SAVEGAME", "s", "SaveGameMenu"
@@ -49,4 +50,66 @@ ListMenu "SaveGameMenu"
 	StaticTextCentered 160, 28, "$MNU_SAVEGAME"
 	Position 80, 54
 	Class "SaveMenu"
+}
+
+// Network games (bz_net.cpp in the engine patch)
+OptionValue "BZ_Levels"
+{
+	12, "Return to Earth"
+	15, "Roadblocks"
+	16, "Warzone"
+	18, "Dead Streets"
+	19, "Final Destination"
+	20, "Downtown Assault"
+	21, "Eye of the Storm"
+	22, "Counter-Offensive"
+	1, "Mars: Hangar"
+	2, "Mars: Nukage"
+	3, "Mars: Antennas"
+	4, "Mars: Life Support"
+	5, "Mars: Marine HQ"
+	6, "Mars: Power Plant"
+	10, "Mars: Portal Labs"
+	42, "Castle Wolfenstein"
+}
+OptionValue "BZ_Arenas"
+{
+	21, "Eye of the Storm"
+	18, "Dead Streets"
+	20, "Downtown Assault"
+	1, "Mars: Hangar"
+	2, "Mars: Nukage"
+	3, "Mars: Antennas"
+	5, "Mars: Marine HQ"
+}
+OptionString "BZ_Colours"
+{
+	"40 cf 00", "Any"
+	"30 a0 20", "Green"
+	"d0 30 20", "Red"
+	"30 60 e0", "Blue"
+	"e0 c0 30", "Yellow"
+	"e0 70 20", "Orange"
+	"90 40 c0", "Purple"
+	"d0 d0 d0", "White"
+	"40 40 40", "Black"
+}
+OptionValue "BZ_Skills" { 0, "Easy"  1, "Normal"  2, "Hard" }
+OptionValue "BZ_Frags" { 5, "5"  10, "10"  20, "20"  30, "30" }
+OptionMenu "BZ_Multiplayer"
+{
+	Title "Multiplayer"
+	Command "Join a game", "bz_join"
+	StaticText " "
+	Command "Host co-op", "bz_host coop"
+	Option "Level", "bz_netlevel", "BZ_Levels"
+	Option "Skill", "bz_netskill", "BZ_Skills"
+	StaticText " "
+	Command "Host deathmatch", "bz_host dm"
+	Option "Level", "bz_dmlevel", "BZ_Arenas"
+	Option "Frags to win", "bz_dmfrags", "BZ_Frags"
+	StaticText " "
+	TextField "Your name", "name"
+	Option "Your colour", "color", "BZ_Colours"
+	Command "Leave the game", "bz_leave"
 }

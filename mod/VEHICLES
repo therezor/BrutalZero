@@ -241,6 +241,13 @@ class BZ_Ride : Inventory
 		run = (0, 0);
 		bob = me.ViewBob;
 		if (!(kind is "BZ_Mech")) me.ViewBob = 0;                                       // wheels don't walk
+		if (multiplayer) for (int i = 0; i < 2; i++)                                    // for the others to see
+		{
+			let part = BZ_RideLook(Actor.Spawn("BZ_RideLook", me.pos));
+			part.master = me;
+			part.ride = self;
+			part.Dress(i == 1);
+		}
 	}
 	// out: left standing, or blown up under you, or gone because the next level begins
 	void Leave(int how)
@@ -250,6 +257,7 @@ class BZ_Ride : Inventory
 		me.ViewHeight = eye;
 		me.player.viewheight = min(me.player.viewheight, eye);
 		if (rolling) me.ViewBob = bob;
+		me.bInvisible = false;
 		me.A_SetRoll(0);
 		me.A_SetPitch(0);
 		me.A_SetSize(size, -1, false);
@@ -477,11 +485,11 @@ class BZ_Ride : Inventory
 		while (near.Next())
 		{
 			Actor mo = near.thing;
-			if (mo == me || !mo.bShootable || mo.health <= 0 || mo.player || mo.bFriendly || mo is "BZ_Vehicle" || (mo.bIsMonster && !mo.bCountKill)) continue;
+			if (mo == me || !mo.bShootable || mo.health <= 0 || (mo.player && !deathmatch) || mo.bFriendly || mo is "BZ_Vehicle" || (mo.bIsMonster && !mo.bCountKill)) continue;
 			vector2 d = mo.pos.xy - me.pos.xy;
 			if (d.Length() > me.radius + mo.radius + 14 + v || (d dot to) < 0 || abs(mo.pos.z - me.pos.z) > 60) continue;
 			if (mo.bBoss || mo.SpawnHealth() > 1500) { if (level.time % 10 == 0) mo.DamageMobj(me, me, was.ram / 10, 'Stomp'); continue; }
-			bool body = mo.bIsMonster;
+			bool body = mo.bIsMonster || mo.player;
 			mo.DamageMobj(me, me, was.ram, body ? 'Explosive' : 'Stomp', DMG_THRUSTLESS);
 			if (!body) continue;
 			go *= bike ? 0.9 : 0.97;                                                    // you feel each one
@@ -489,6 +497,40 @@ class BZ_Ride : Inventory
 			if (bike) hull -= 5;
 		}
 	}
+}
+
+// What the other players see of you: the vehicle, and on a motorcycle you as well. Your own board leaves it out of your
+// view (+CLIENTSIDEONLY with you as its master, r_opaque_pass.cpp).
+class BZ_RideLook : Actor
+{
+	BZ_Ride ride;
+	bool top;
+	double up;
+	Default { Radius 1; Height 1; +NOGRAVITY; +NOINTERACTION; +NOTONAUTOMAP; +CLIENTSIDEONLY }
+	void Dress(bool turret)
+	{
+		top = turret;
+		readonly<Actor> as = GetDefaultByType(ride.kind);
+		if (turret)
+		{
+			let what = GetDefaultByType(ride.kind).top;
+			if (!what) { Destroy(); return; }
+			as = GetDefaultByType(what);
+			up = GetDefaultByType((class<BZ_Turret>)(what)).up;
+		}
+		scale = as.scale;
+		sprite = as.SpawnState.sprite;
+		frame = as.SpawnState.frame;
+		if (deathmatch || master.player.mo == master) Translation = master.Translation;
+		master.bInvisible = !(ride.kind is "BZ_Bike");
+	}
+	override void Tick()
+	{
+		if (!master || !ride || ride.owner != master) { Destroy(); return; }
+		angle = top || !(ride.kind is "BZ_Tank") ? master.angle : ride.track;
+		SetOrigin(master.pos + (AngleToVector(angle, top ? 0.5 : 0.1), up), true);
+	}
+	States { Spawn: TNT1 A -1; Stop; }
 }
 
 // ---- What they shoot --------------------------------------------------------

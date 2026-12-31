@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs inside the clean box that test.sh starts.
+# Runs inside a clean box that test.sh starts: "net" checks the network games, nothing given checks all the rest.
 set -uo pipefail
 bad=0; ok() { echo "ok    $*"; }; no() { echo "FAIL  $*"; bad=1; }
 DEB=$(ls -t /deb/*.deb 2>/dev/null | head -1); [ -f "$DEB" ] || { echo "FAIL  no package in build/, run ./build.sh first"; exit 1; }; echo "testing $DEB"
@@ -12,6 +12,33 @@ case $e in /*) ;; *) no "Exec is not an absolute path";; esac
 case $e in *[\|\&\;\<\>\$\`\\]*) no "Exec has a character the launcher refuses";; esac
 [ -x "$e" ] || no "$e is not executable"; [ -f "$R/$i" ] || no "no icon at $R/$i"
 [ "$(stat -c %s /usr/share/brutalzero/loading.565)" = 108800 ] && ok "loading picture is one screen" || no "loading picture has the wrong size"
+
+if [ "${1:-}" = net ]; then
+# Network games. Every board works out the whole game by itself from everybody's keys, so all must log the same in every tic.
+for i in 1 2 3 4; do useradd -m "t-net$i"; done
+net() {  # net <players> <host's command> <what each does; {n} is its number, {last} a wait that lets the host leave last>
+    local i go does; for i in $(seq 1 "$1"); do
+        go="bz_join 127.0.0.1"; [ "$i" = 1 ] && go=$2
+        does=${3//\{n\}/$i}; echo "wait $((20 + i * 10)); $go; wait 5; ${does//\{last\}/$((($1 - i) * 15 + 1))}" > "/home/t-net$i/n.cfg"; rm -f "/tmp/net$i.sync"
+        su "t-net$i" -c "BZSYNC=/tmp/net$i.sync SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +exec ~/n.cfg" > "/tmp/net$i.log" 2>&1 &
+    done; wait; }
+cat > /tmp/same.pl <<'P'
+# same.pl <players>: the first tic in which their logs differ. Fields 2 to 6 are each board's own player; who leaves first misses the last line.
+my @l = map { open my $f, "/tmp/net$_.sync" or die "player $_ has no log\n"; [<$f>] } 1 .. shift; my $least = 1e9;
+for my $o (@l[1 .. $#l]) { my $n = (@$o < @{$l[0]} ? @$o : @{$l[0]}) - 1; $least = $n if $n < $least;
+    for my $i (0 .. $n - 1) { my ($x, $y) = map { my @f = split ' ', $_->[$i]; join ' ', $f[0], @f[6 .. 11], @f[14 .. $#f] } $l[0], $o; if ($x ne $y) { print "tic $i\n"; exit 1 } } }
+print "$least\n"; exit($least < 60);
+P
+net 3 "sv_cheats 1; bz_netlevel 20; bz_host coop 3" "wait 30; give all; +forward; +attack; slot {n}; wait 11; slot 3; wait 9; netevent lastgun; wait 12; +left; slot 4; wait 1{n}; -left; weapnext; wait 40; +use; wait 5; -use; wait 40; +attack; wait 30; wait {last}; bz_leave; wait 5; quit"
+t=$(perl /tmp/same.pl 3) && ok "three players have the same game for $t tics" || no "three players drift apart: $t $(grep -aiE 'gone|lost|version' /tmp/net?.log | head -3)"
+for i in 1 2 3; do echo "+forward; wait $((i == 2 ? 60 : 230 - i * 10)); bz_leave; wait 5; quit" > /tmp/leave$i.cfg; done
+net 3 "bz_netlevel 1; bz_host coop 3" "exec /tmp/leave{n}.cfg"; mv /tmp/net3.sync /tmp/net2.sync
+t=$(perl /tmp/same.pl 2) && [ "$t" -gt 150 ] && grep -aq "Player 2 left" /tmp/net3.log && ok "when one leaves, the other two go on together" || no "after one left: $t"
+net 4 "bz_dmlevel 2; bz_dmfrags 5; bz_host dm 4" "wait 90; wait {last}; bz_leave; wait 10; quit"
+t=$(perl /tmp/same.pl 4) && hurt=$(awk 'NR == 5 { for (i = 15; i <= NF; i++) { split($i, a, ","); if (a[6] < 100) print a[1] } }' /tmp/net1.sync) && [ -z "$hurt" ] && ok "a deathmatch of four: each has a place of their own, the same game for $t tics" || no "deathmatch of four: $t, hurt at the start: $hurt"
+kept=$(grep -hE "^(deathmatch|fraglimit|dmflags|dmflags2)=" /home/t-net2/.local/share/brutalzero/brutalzero.ini | grep -v "=0$"); [ -z "$kept" ] && ok "your own settings are back after a network game" || no "the host's rules stayed: $kept"
+exit $bad
+fi
 
 MAPS=$(cd /usr/lib/brutalzero/nodes && ls | sed 's/\.gzc//' | tr A-Z a-z)
 echo 'wait 150; quit' > /tmp/play.cfg

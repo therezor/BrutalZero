@@ -26,7 +26,15 @@ SWAP = {("MAP16", 848, 5024): ENEMY_TANK, ("MAP20", 2952, -11760): ENEMY_TANK, (
         ("MAP20", 3586, -17238): ENEMY_TANK, ("MAP20", -13536, -4808): TANK, ("MAP22", -9531, -427): TANK}
 # ... and on these there was nothing: level, x, y, angle, what
 ADD = [("MAP12", -2900, -1080, 180, BIKE), ("MAP15", -7050, -6000, 90, TANK), ("MAP15", -7182, -6002, 90, BIKE),
-       ("MAP16", -7780, 4700, 90, BIKE), ("MAP21", -150, -2050, 90, MECH)]
+       ("MAP16", -7780, 4700, 90, BIKE), ("MAP21", -150, -2050, 90, MECH),
+       ("MAP12", -632, -940, 135, 2)]                               # the pack has no place for the second player here
+# Where the players of a deathmatch start: far from each other, and each can walk to all the others. The Mars levels have
+# their own.
+ARENAS = {"MAP18B": [(-482, 1096, 315), (350, -1976, 45), (446, -632, 0), (862, 1096, 270), (158, 328, 315), (-290, -1272, 45)],
+          "MAP20": [(-4384, -6368, 135), (-7360, -5056, 0), (-5440, -4768, 135), (-6176, -6368, 90), (-6848, -3872, 315), (-5280, -3712, 270), (-5312, -5792, 90)],
+          "MAP21": [(-1004, 370, 315), (1108, -1294, 180), (-684, -1422, 0), (724, 370, 270), (-140, -398, 315), (1268, -366, 225), (212, -1230, 45), (-1004, -590, 0)]}
+ADD += [("MAP02", -400, 408, 0, 11)]
+ADD += [(name, x, y, angle, 11) for name, starts in ARENAS.items() for x, y, angle in starts]
 # The army on the last level: 80 marines who looked for somebody to shoot every tic, with bullets that felt their way in
 # steps of 2 units, 100 a tic. Half of the crowd at the start stays, thinks every other tic, and shoots thicker bullets.
 ARMY = {4304, 4105, 4106, 4107}
@@ -78,7 +86,9 @@ for src, (dst, _) in LEVELS.items():
         if name == "THINGS":
             keep = bytearray()
             for at in range(0, len(d) - 19, 20):
-                t = list(struct.unpack_from("<HhhhHHHB5B", d, at)); t[5] = swap = SWAP.get((src, t[1], t[2]), t[5]); done += (src, t[1], t[2]) in SWAP
+                t = list(struct.unpack_from("<HhhhHHHB5B", d, at)); 
+                if t[5] == 11 and (src in ARENAS or t[1:3] == [-576, 2134]): continue       # that one of MAP02 is in the slime
+                t[5] = swap = SWAP.get((src, t[1], t[2]), t[5]); done += (src, t[1], t[2]) in SWAP
                 if swap in DROP: continue
                 if src == "MAP22" and swap in ARMY and t[1] < -8000: crowd += 1
                 if src == "MAP22" and swap in ARMY and t[1] < -8000 and crowd % 2: continue

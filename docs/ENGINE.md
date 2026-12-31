@@ -99,14 +99,45 @@ the manner of the game's name on the title. Freedoom's lean over, with a diamond
   on the ground around it.
 - **An arrow through teleporters** (`mod/STORY`): it points to the way that leads to the next key, boss or exit.
 
+## Network games
+
+LZDoom only starts them from the command line. `bz_net.cpp` does it from the menu while the program runs:
+
+- **Lobby**: the guest calls out on every network the board is in, and the first host to answer is it. The host sees who is
+  there and presses Enter. The screen moves all the time, and Esc leaves it.
+- **Same game or none**: a number made from the sizes of all data goes along with the first call. The host refuses a guest
+  whose number differs.
+- **Lockstep**: only keys travel, and every board works out the whole game by itself. So nothing in the rules may ask whose
+  board it is. `mod/STORY`, `mod/VEHICLES` and `bz_company` count all players now.
+- **Two players** talk to each other directly. With three or four, all goes through the host.
+- **Leaving**: the others drop a player in the same tic, because the removal travels with the host's own commands. A board
+  that is switched off counts as gone after 20 seconds.
+- **Your settings**: the host's rules arrive as settings. All of yours are kept aside and come back at the end.
+
+On the device as host over Wi-Fi, against a second to fourth player on a computer, with random keys for 54 seconds:
+
+| Game | Pictures a second | Logic + drawing | Over 33.3 ms |
+|---|---|---|---|
+| Co-op for two, Downtown Assault | 35 | 10.3 + 6.3 ms | 4 of 1878 |
+| Deathmatch for four, Eye of the Storm | 35 | 3.9 + 9.1 ms | 4 of 1871 |
+
+`BZSYNC=<file>` writes the state of the game in every tic: all players, the sum of the monsters' places, the random numbers.
+The files of two boards must be the same line by line, except for fields 2 to 6, the board's own player. `test.sh` does that
+with three and four copies.
+
 ## LZDoom faults fixed
 
 - A crash when FluidSynth music has no sound font.
 - A five-second limit that could crash the game after the launcher had paused it.
+- With more than two players, the host could run a tic before passing it on. Changes of weapon in it never reached the
+  others, and the games drifted apart.
+- With more than two players, each board removed somebody who left at a different moment.
+- Every deathmatch start counted as taken, so two players could begin on one spot and kill each other.
 
 ## The Gh0st SDK
 
 The game brings its own engine, so it doesn't use the SDK's drawing or key handling; an SDK app is handed keys in a way
 SDL can't read. It follows the SDK's rules for such apps instead: it finds the panel through `LV_LINUX_FBDEV_DEVICE`,
 never grabs the keyboard, stops quickly when asked, writes only to its own folder in your home and declares every
-library. `gh0st-app-check` from the SDK finds no errors and no warnings in 0.4.5.
+library. For network games it asks for the `network` permission.
+`gh0st-app-check` from the SDK finds no errors and no warnings in 0.5.0.

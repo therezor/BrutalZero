@@ -13,7 +13,7 @@ index 4e0edf4..b7b15ea 100644
  	FluidSettings = nullptr;
  	throw std::runtime_error("Failed to load any MIDI patches.\n");
 diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
-index 5b3e777..cba89b2 100644
+index 5b3e777..50e9a9a 100644
 --- a/src/CMakeLists.txt
 +++ b/src/CMakeLists.txt
 @@ -473,7 +473,8 @@ set( PLAT_SDL_SOURCES
@@ -26,7 +26,15 @@ index 5b3e777..cba89b2 100644
  set( PLAT_UNIX_SOURCES
  	posix/unix/i_specialpaths.cpp
  	posix/unix/gtk_dialogs.cpp )
-@@ -1030,6 +1031,7 @@ set (PCH_SOURCES
+@@ -803,6 +804,7 @@ set (PCH_SOURCES
+ 	d_iwad.cpp
+ 	d_main.cpp
+ 	d_stats.cpp
++	bz_net.cpp
+ 	d_net.cpp
+ 	d_netinfo.cpp
+ 	d_protocol.cpp
+@@ -1030,6 +1032,7 @@ set (PCH_SOURCES
  	textures/patchtexture.cpp
  	textures/pcxtexture.cpp
  	textures/pngtexture.cpp
@@ -118,6 +126,381 @@ index 0000000..d9ac1e7
 +
 +void BZ_SaveIndex ();	// textures/bzrawtexture.cpp
 +void BZ_ReadAhead ();
+diff --git a/src/bz_net.cpp b/src/bz_net.cpp
+new file mode 100644
+index 0000000..b7fa9e8
+--- /dev/null
++++ b/src/bz_net.cpp
+@@ -0,0 +1,347 @@
++// BrutalZero: network games that start and end from the menu.
++//
++// LZDoom only knows -host and -join on the command line, wants the number of players beforehand, the host's address,
++// and prints to a terminal while it waits. Here the menu's commands bz_host and bz_join do it while the program runs:
++// the guest calls out on the network and the first host to answer is it, the host sees who is there and presses Enter.
++// Afterwards everybody gets their own settings back.
++
++#include <algorithm>
++#include <arpa/inet.h>
++#include <ifaddrs.h>
++#include <net/if.h>
++#include <netinet/in.h>
++#include <unistd.h>
++
++#include "bz_net.h"
++#include "c_console.h"
++#include "c_cvars.h"
++#include "c_dispatch.h"
++#include "d_event.h"
++#include "d_gui.h"
++#include "d_net.h"
++#include "d_player.h"
++#include "doomerrors.h"
++#include "doomstat.h"
++#include "g_game.h"
++#include "g_level.h"
++#include "gi.h"
++#include "i_input.h"
++#include "i_system.h"
++#include "i_time.h"
++#include "m_argv.h"
++#include "m_random.h"
++#include "menu/menu.h"
++#include "s_music.h"
++#include "s_doomsound.h"
++#include "st_start.h"
++#include "v_font.h"
++#include "v_text.h"
++#include "v_video.h"
++#include "w_wad.h"
++
++void G_NewInit ();
++void D_StartTitle ();
++extern bool autostart;
++EXTERN_CVAR (Int, gameskill)
++EXTERN_CVAR (Int, deathmatch)
++EXTERN_CVAR (Int, dmflags)
++EXTERN_CVAR (Int, dmflags2)
++EXTERN_CVAR (Int, fraglimit)
++EXTERN_CVAR (Float, timelimit)
++EXTERN_CVAR (Float, teamdamage)
++
++// What the menu sets (mod/MENUDEF)
++CVAR (Int, bz_netlevel, 12, CVAR_ARCHIVE)
++CVAR (Int, bz_netskill, 1, CVAR_ARCHIVE)
++CVAR (Int, bz_dmlevel, 21, CVAR_ARCHIVE)
++CVAR (Int, bz_dmfrags, 10, CVAR_ARCHIVE)
++
++bool bz_netlive;
++static enum { ACT_None, ACT_Host, ACT_Join, ACT_Leave } action;
++static int hostplayers; static bool hostdeath;
++static FString joinaddress;
++static bool startnow;
++static FString over;
++
++void BZ_NetOver (const char *why)
++{
++	over = why;
++	I_Error ("%s", why);
++}
++
++bool BZ_NetStartNow () { return startnow; }
++
++uint32_t BZ_NetSignature ()
++{
++	static uint32_t sum;
++	if (sum == 0)
++	{
++		sum = 2166136261u;
++		for (int i = 0, n = Wads.GetNumLumps (); i < n; i++) sum = (sum ^ uint32_t(Wads.LumpLength (i))) * 16777619u;
++		if (sum == 0) sum = 1;
++	}
++	return sum;
++}
++
++//==========================================================================
++//
++// The lobby
++//
++//==========================================================================
++
++class FBZNetScreen : public FStartupScreen
++{
++	FString title, line, address;
++	int here = 0, most = 0;
++	bool host;
++
++	static void Centre (FFont *font, int color, double y, const char *text)
++	{
++		screen->DrawText (font, color, 160 - font->StringWidth (text) / 2, y, text, DTA_VirtualWidth, 320, DTA_VirtualHeight, 170, DTA_KeepRatio, true, TAG_DONE);
++	}
++public:
++	FBZNetScreen (bool hosting, const char *name) : FStartupScreen (0), title (name), host (hosting)
++	{
++		ifaddrs *all, *a;
++		if (getifaddrs (&all) != 0) return;
++		for (a = all; a; a = a->ifa_next)
++		{
++			if (!a->ifa_addr || a->ifa_addr->sa_family != AF_INET || (a->ifa_flags & IFF_LOOPBACK) || !(a->ifa_flags & IFF_RUNNING)) continue;
++			char text[INET_ADDRSTRLEN];
++			if (!inet_ntop (AF_INET, &((sockaddr_in *)a->ifa_addr)->sin_addr, text, sizeof(text))) continue;
++			if (address.IsEmpty () || strncmp (a->ifa_name, "wl", 2) == 0) address = text;
++		}
++		freeifaddrs (all);
++	}
++	bool Online () const { return address.IsNotEmpty (); }
++	void NetInit (const char *message, int players) override { line = message; most = players; }
++	void NetProgress (int count) override { if (count > 0) here = count; }
++	void NetMessage (const char *format, ...) override
++	{
++		va_list args; va_start (args, format);
++		FString text; text.VFormat (format, args); va_end (args);
++		DPrintf (DMSG_NOTIFY, "%s\n", text.GetChars ());
++	}
++	void NetDone () override {}
++
++	void Draw ()
++	{
++		if (screen == nullptr || (screen->Lock (true), !screen->IsLocked ())) return;
++		screen->Begin2D (false);
++		FTextureID page = TexMan.CheckForTexture (gameinfo.TitlePage, ETextureType::MiscPatch);
++		if (page.Exists ()) screen->DrawTexture (TexMan (page), 0, 0, DTA_Fullscreen, true, TAG_DONE);
++		else screen->Clear (0, 0, SCREENWIDTH, SCREENHEIGHT, 0, 0);
++		screen->Dim (PalEntry (2, 6, 16), 0.55f, 0, 0, SCREENWIDTH, SCREENHEIGHT);
++		Centre (BigFont, CR_GOLD, 22, title);
++		Centre (SmallFont, CR_WHITE, 62, line);
++		if (most > 1 && here > 0)
++		{
++			FString text; text.Format ("%d player%s here, room for %d", here, here == 1 ? "" : "s", most);
++			Centre (SmallFont, CR_GREEN, 76, text);
++		}
++		if (host && Online ()) Centre (SmallFont, CR_GRAY, 100, "This board: " + address);
++		if (host && here > 1) Centre (SmallFont, CR_GOLD, 128, "Enter: start now");
++		Centre (SmallFont, CR_WHITE, 142, "Esc: cancel");
++		// three dots that move, so that nobody takes it for frozen
++		const int step = int(I_msTime () / 400 % 3);
++		for (int i = 0; i < 3; i++)
++			screen->Dim (i == step ? PalEntry (255, 60, 40) : PalEntry (90, 90, 90), 1.f, SCREENWIDTH / 2 - 14 + i * 11, 88 * SCREENHEIGHT / 170, 5, 5);
++		screen->Update ();
++	}
++
++	bool NetLoop (bool (*step)(void *), void *data) override
++	{
++		for (;;)
++		{
++			if (step (data)) return true;
++			I_SetFrameTime ();
++			I_StartTic ();
++			for (; eventtail != eventhead; eventtail = (eventtail + 1) & (MAXEVENTS - 1))
++			{
++				const event_t &ev = events[eventtail];
++				const bool gui = ev.type == EV_GUI_Event && ev.subtype == EV_GUI_KeyDown;
++				if (ev.type != EV_KeyDown && !gui) continue;
++				if (gui ? ev.data1 == GK_ESCAPE : ev.data1 == KEY_ESCAPE) { startnow = false; return false; }
++				if (gui ? ev.data1 == GK_RETURN || ev.data1 == ' ' : ev.data1 == KEY_ENTER || ev.data1 == KEY_SPACE) startnow = true;
++			}
++			if (here < 2) startnow = false;
++			Draw ();
++			S_UpdateMusic ();
++			usleep (40000);
++		}
++	}
++};
++
++//==========================================================================
++//
++// The host's rules arrive as settings. Your own come back afterwards.
++//
++//==========================================================================
++
++static TArray<std::pair<FString, FString>> own;
++
++static void KeepSettings ()
++{
++	if (own.Size () > 0) return;
++	for (FBaseCVar *c = CVars; c; c = c->GetNext ())
++		if (c->GetFlags () & (CVAR_SERVERINFO | CVAR_DEMOSAVE | CVAR_LATCH)) own.Push (std::make_pair (FString (c->GetName ()), FString (c->GetGenericRep (CVAR_String).String)));
++}
++
++static void RestoreSettings ()
++{
++	for (auto &one : own)
++	{
++		FBaseCVar *c = FindCVar (one.first, nullptr);
++		if (!c || one.second.Compare (c->GetGenericRep (CVAR_String).String) == 0) continue;
++		UCVarValue v; v.String = one.second;
++		c->ForceSet (v, CVAR_String, true);
++	}
++	own.Clear ();
++}
++
++template<class T, class V> static void Rule (T &cvar, V value)
++{
++	UCVarValue v;
++	FString text; text.Format ("%g", double(value)); v.String = text;
++	cvar.ForceSet (v, CVAR_String, true);
++}
++
++static void SetRules ()
++{
++	Rule (deathmatch, hostdeath ? 1 : 0);
++	Rule (gameskill, hostdeath ? 1 : *bz_netskill);
++	Rule (teamdamage, 0);
++	Rule (timelimit, 0);
++	Rule (fraglimit, hostdeath ? *bz_dmfrags : 0);
++	// Weapons stay for the others. A fallen friend goes on where they fell: the levels are long.
++	Rule (dmflags, hostdeath ? DF_WEAPONS_STAY | DF_ITEMS_RESPAWN | DF_NO_MONSTERS | DF_NO_EXIT | DF_SAME_LEVEL | DF_SPAWN_FARTHEST : DF_WEAPONS_STAY);
++	Rule (dmflags2, DF2_YES_RESPAWN_INVUL | (hostdeath ? DF2_BARRELS_RESPAWN : DF2_SAME_SPAWN_SPOT));
++}
++
++//==========================================================================
++//
++//
++//
++//==========================================================================
++
++void BZ_NetEnd ()
++{
++	if (bz_netlive)
++	{
++		bz_netlive = false;
++		D_QuitNetGame ();
++	}
++	else BZ_CloseNetwork (true);				// out of the lobby
++	BZ_CloseNetwork (false);
++	netgame = multiplayer = false;
++	RestoreSettings ();
++}
++
++static void Title (const char *message)
++{
++	BZ_NetEnd ();
++	S_StopAllChannels ();
++	G_NewInit ();
++	netgame = multiplayer = false;
++	BZ_ResetNet ();
++	D_SetupUserInfo ();
++	gamestate = GS_DEMOSCREEN;
++	usergame = false;
++	D_StartTitle ();
++	M_StartControlPanel (false);
++	M_SetMenu (NAME_Mainmenu, -1);
++	if (message) M_StartMessage (message, 1);
++}
++
++static void Start (bool host)
++{
++	FString problem;
++	bool ok = false;
++
++	M_ClearMenus ();
++	C_HideConsole ();
++	BZ_NetEnd ();
++	S_StopAllChannels ();
++	G_NewInit ();
++	KeepSettings ();
++	const gamestate_t before = gamestate;
++	gamestate = GS_STARTUP;						// settings may be changed at once
++	startnow = false;
++	if (host)
++	{
++		SetRules ();
++		startmap.Format ("MAP%02d", hostdeath ? *bz_dmlevel : *bz_netlevel);
++		rngseed = I_MakeRNGSeed ();
++	}
++	auto lobby = new FBZNetScreen (host, !host ? "Join a game" : hostdeath ? "Host deathmatch" : "Host co-op");
++	StartScreen = lobby;
++	try
++	{
++		if (!lobby->Online () && joinaddress.IsEmpty ()) problem = "This board is not in a network.\nTurn the Wi-Fi on first.";
++		else ok = BZ_BeginNetGame (host ? hostplayers : 0, joinaddress.IsEmpty () ? nullptr : joinaddress.GetChars ());
++	}
++	catch (CDoomError &e)
++	{
++		problem = e.GetMessage () ? e.GetMessage () : "The network game could not start.";
++	}
++	delete StartScreen;
++	StartScreen = nullptr;
++	autostart = false;
++	gamestate = before == GS_STARTUP ? GS_DEMOSCREEN : before;
++	eventtail = eventhead;
++
++	if (!ok)
++	{
++		if (problem.IsNotEmpty ()) { Printf ("%s\n", problem.GetChars ()); problem += "\n\nPress a key."; }
++		Title (problem.IsNotEmpty () ? problem.GetChars () : nullptr);
++		return;
++	}
++	bz_netlive = true;
++	gamestate = GS_DEMOSCREEN;
++	G_InitNew (startmap, false);
++	Printf ("Network game: player %d of %d, %s\n", consoleplayer + 1, doomcom.numplayers, startmap.GetChars ());
++}
++
++void BZ_NetTick ()
++{
++	const auto what = action;
++	action = ACT_None;
++	if (what == ACT_None)
++	{
++		// A game that broke off with an error left the engine at its console. Back to the menu instead.
++		if (bz_netlive && gamestate == GS_FULLCONSOLE)
++		{
++			FString text = (over.IsEmpty () ? FString ("The network game broke off.") : over) + "\n\nPress a key.";
++			over = "";
++			Title (text);
++		}
++		// The last level of an episode leads to the title picture. The host stays a second longer: the others would
++		// take its goodbye for a broken game.
++		static int ended;
++		if (!bz_netlive || gamestate != GS_DEMOSCREEN) ended = 0;
++		else if (++ended > (consoleplayer == 0 ? 40 : 5)) Title ("You made it: the end of this episode.\n\nPress a key.");
++		return;
++	}
++	if (what == ACT_Leave) Title (nullptr);
++	else Start (what == ACT_Host);
++}
++
++CCMD (bz_host)		// bz_host coop|dm [players]
++{
++	hostdeath = argv.argc () > 1 && stricmp (argv[1], "dm") == 0;
++	hostplayers = clamp (argv.argc () > 2 ? atoi (argv[2]) : 4, 2, 4);
++	joinaddress = "";
++	action = ACT_Host;
++}
++
++CCMD (bz_join)		// bz_join [address]
++{
++	joinaddress = argv.argc () > 1 ? argv[1] : "";
++	action = ACT_Join;
++}
++
++CCMD (bz_leave)
++{
++	if (bz_netlive) action = ACT_Leave;
++	else Printf ("You are not in a network game.\n");
++}
+diff --git a/src/bz_net.h b/src/bz_net.h
+new file mode 100644
+index 0000000..44da928
+--- /dev/null
++++ b/src/bz_net.h
+@@ -0,0 +1,16 @@
++#pragma once
++#include <stdint.h>
++// BrutalZero: network games that start and end from the menu, without starting the program again (bz_net.cpp)
++void BZ_NetTick ();								// once per picture: does what the menu asked for
++[[noreturn]] void BZ_NetOver (const char *why);	// ends the game with a message in the menu
++void BZ_NetEnd ();								// leaves the game for good: also when the program ends
++bool BZ_NetStartNow ();							// the host doesn't want to wait for more players
++uint32_t BZ_NetSignature ();					// the same for two boards with the same game data
++extern bool bz_netlive;							// a game begun that way is on
++
++// d_net.cpp
++bool BZ_BeginNetGame (int players, const char *address);	// players 0: join, address null: whoever answers
++void BZ_ResetNet ();
++// i_net.cpp
++bool BZ_OpenNetwork (int players, const char *address);
++void BZ_CloseNetwork (bool abort);
 diff --git a/src/c_console.cpp b/src/c_console.cpp
 index 3e7d54d..03e5ce8 100644
 --- a/src/c_console.cpp
@@ -143,7 +526,7 @@ index 3e7d54d..03e5ce8 100644
  		static size_t lastprinttime = 0;
  		size_t nowtime = I_GetTime();
 diff --git a/src/d_main.cpp b/src/d_main.cpp
-index 90a8402..6af4481 100644
+index 90a8402..4f3c6a2 100644
 --- a/src/d_main.cpp
 +++ b/src/d_main.cpp
 @@ -1,3 +1,4 @@
@@ -161,7 +544,15 @@ index 90a8402..6af4481 100644
  #include "d_dehacked.h"
  #include "cmdlib.h"
  #include "v_text.h"
-@@ -1062,6 +1066,72 @@ void D_ErrorCleanup ()
+@@ -86,6 +90,7 @@
+ #include "teaminfo.h"
+ #include "hardware.h"
+ #include "sbarinfo.h"
++#include "bz_net.h"
+ #include "d_net.h"
+ #include "d_event.h"
+ #include "d_netinf.h"
+@@ -1062,6 +1067,72 @@ void D_ErrorCleanup ()
  //
  //==========================================================================
  
@@ -234,15 +625,17 @@ index 90a8402..6af4481 100644
  void D_DoomLoop ()
  {
  	int lasttic = 0;
-@@ -1111,6 +1181,7 @@ void D_DoomLoop ()
+@@ -1111,7 +1182,9 @@ void D_DoomLoop ()
  			// Update display, next frame, with current state.
  			I_StartTic ();
  			D_Display ();
 +			BZ_Govern ();
  			S_UpdateMusic();
++			BZ_NetTick ();
  			if (wantToRestart)
  			{
-@@ -2631,6 +2702,7 @@ static int D_DoomMain_Internal (void)
+ 				wantToRestart = false;
+@@ -2631,6 +2704,7 @@ static int D_DoomMain_Internal (void)
  		}
  
  		if (!batchrun) Printf ("W_Init: Init WADfiles.\n");
@@ -250,7 +643,7 @@ index 90a8402..6af4481 100644
  		Wads.InitMultipleFiles (allwads);
  		allwads.Clear();
  		allwads.ShrinkToFit();
-@@ -2669,6 +2741,7 @@ static int D_DoomMain_Internal (void)
+@@ -2669,6 +2743,7 @@ static int D_DoomMain_Internal (void)
  		}
  
  		if (!batchrun) Printf ("V_Init: allocate screen.\n");
@@ -258,7 +651,7 @@ index 90a8402..6af4481 100644
  		V_Init (!!restart);
  
  		// Base systems have been inited; enable cvar callbacks
-@@ -2707,6 +2780,7 @@ static int D_DoomMain_Internal (void)
+@@ -2707,6 +2782,7 @@ static int D_DoomMain_Internal (void)
  		S_ParseMusInfo();
  
  		if (!batchrun) Printf ("Texman.Init: Init texture manager.\n");
@@ -266,7 +659,7 @@ index 90a8402..6af4481 100644
  		TexMan.Init();
  		C_InitConback();
  
-@@ -2719,6 +2793,9 @@ static int D_DoomMain_Internal (void)
+@@ -2719,6 +2795,9 @@ static int D_DoomMain_Internal (void)
  		if (!batchrun) Printf ("ParseTeamInfo: Load team definitions.\n");
  		TeamLibrary.ParseTeamInfo ();
  
@@ -276,7 +669,7 @@ index 90a8402..6af4481 100644
  		R_ParseTrnslate();
  		PClassActor::StaticInit ();
  
-@@ -2736,6 +2813,7 @@ static int D_DoomMain_Internal (void)
+@@ -2736,6 +2815,7 @@ static int D_DoomMain_Internal (void)
  
  		StartScreen->Progress ();
  
@@ -284,7 +677,7 @@ index 90a8402..6af4481 100644
  		ParseGLDefs();
  
  		if (!batchrun) Printf ("R_Init: Init %s refresh subsystem.\n", gameinfo.ConfigName.GetChars());
-@@ -2870,7 +2948,9 @@ static int D_DoomMain_Internal (void)
+@@ -2870,7 +2950,9 @@ static int D_DoomMain_Internal (void)
  				return 1337; // special exit
  			}
  
@@ -294,19 +687,68 @@ index 90a8402..6af4481 100644
  			gl_PatchMenu();
  			UpdateJoystickMenu(NULL);
  
+@@ -2979,6 +3061,7 @@ int D_DoomMain()
+ 	// Unless something really bad happened, the game should only exit through this single point in the code.
+ 	// No more 'exit', please.
+ 	// Todo: Move all engine cleanup here instead of using exit handlers and replace the scattered 'exit' calls with a special exception.
++	BZ_NetEnd ();		// the others are told, and your own settings are what gets saved
+ 	D_Cleanup();
+ 	CloseNetwork();
+ 	GC::FinalGC = true;
 diff --git a/src/d_net.cpp b/src/d_net.cpp
-index cc4f208..c6bcacd 100644
+index cc4f208..558ce02 100644
 --- a/src/d_net.cpp
 +++ b/src/d_net.cpp
-@@ -43,6 +43,7 @@
+@@ -43,6 +43,8 @@
  #include "c_console.h"
  #include "d_netinf.h"
  #include "d_net.h"
 +#include "stats.h"
++#include "bz_net.h"
  #include "cmdlib.h"
  #include "s_sound.h"
  #include "m_cheat.h"
-@@ -948,6 +949,15 @@ void GetPackets (void)
+@@ -141,6 +143,17 @@ void G_BuildTiccmd (ticcmd_t *cmd);
+ void D_DoAdvanceDemo (void);
+ 
+ static void SendSetup (uint32_t playersdetected[MAXNETNODES], uint8_t gotsetup[MAXNETNODES], int len);
++static uint64_t bz_heard[MAXNETNODES];			// [BZ] when a node last said something, ms
++static void BZ_DropSilent (int node);
++static void BZ_GuestLeft (int node);
++static void BZ_FillGhosts ();
++static void BZ_Left (int who);
++static uint64_t bz_sent[MAXNETNODES];			// when we last said something to a node
++static uint64_t bz_arbitrating;					// since when the game information goes round
++static bool bz_ghost[MAXPLAYERS];				// left, and the host still sends commands for them
++static int bz_ghostend[MAXPLAYERS];
++static bool bz_lobby;							// v_draw.cpp calls NetUpdate, and that would tell a guest who is still
++												// introducing themselves that the game has begun
+ static void RunScript(uint8_t **stream, AActor *pawn, int snum, int argn, int always);
+ 
+ int		reboundpacket;
+@@ -794,13 +807,20 @@ void GetPackets (void)
+ 		lastrecvtime[netconsole] = currrecvtime[netconsole];
+ 		currrecvtime[netconsole] = I_msTime ();
+ 
++		bz_heard[netnode] = I_msTime ();
++
+ 		// check for exiting the game
+ 		if (netbuffer[0] & NCMD_EXIT)
+ 		{
+ 			if (!nodeingame[netnode])
+ 				continue;
+ 
+-			if (NetMode != NET_PacketServer || netconsole == Net_Arbitrator)
++			if (bz_netlive && NetMode == NET_PacketServer)
++			{
++				if (netconsole == Net_Arbitrator) BZ_NetOver ("The host left the game.");
++				if (consoleplayer == Net_Arbitrator) BZ_GuestLeft (netnode);
++			}
++			else if (NetMode != NET_PacketServer || netconsole == Net_Arbitrator)
+ 			{
+ 				PlayerIsGone (netnode, netconsole);
+ 				if (NetMode == NET_PacketServer)
+@@ -948,6 +968,15 @@ void GetPackets (void)
  //
  int gametime;
  
@@ -322,16 +764,248 @@ index cc4f208..c6bcacd 100644
  void NetUpdate (void)
  {
  	int		lowtic;
-@@ -994,6 +1004,8 @@ void NetUpdate (void)
+@@ -960,7 +989,7 @@ void NetUpdate (void)
+ 
+ 	GC::CheckGC();
+ 
+-	if (ticdup == 0)
++	if (ticdup == 0 || bz_lobby)
+ 	{
+ 		return;
+ 	}
+@@ -994,6 +1023,9 @@ void NetUpdate (void)
  		D_ProcessEvents ();
  		if (pauseext || (maketic - gametic) / ticdup >= BACKUPTICS/2-1)
  			break;			// can't hold any more
-+		if (!netgame && maketic - gametic >= BZ_MostTics())
++		// In a network game a few more: they are on their way while the others' come in.
++		if (maketic - gametic >= BZ_MostTics() + (netgame ? 4 : 0))
 +			break;
  		
  		//Printf ("mk:%i ",maketic);
  		G_BuildTiccmd (&localcmds[maketic % LOCALCMDTICS]);
-@@ -2011,7 +2023,10 @@ void TryRunTics (void)
+@@ -1089,6 +1121,8 @@ void NetUpdate (void)
+ 	// to players waiting for resends.
+ 	resendOnly = (maketic / ticdup) == (maketic - i) / ticdup;
+ 
++	BZ_FillGhosts ();
++
+ 	// send the packet to the other nodes
+ 	int count = 1;
+ 	int quitcount = 0;
+@@ -1099,7 +1133,7 @@ void NetUpdate (void)
+ 		{
+ 			for (j = 0; j < MAXPLAYERS; j++)
+ 			{
+-				if (playeringame[j] && players[j].Bot == NULL)
++				if ((playeringame[j] && players[j].Bot == NULL) || bz_ghost[j])
+ 				{
+ 					count++;
+ 				}
+@@ -1146,7 +1180,9 @@ void NetUpdate (void)
+ 		{
+ 			continue;
+ 		}
+-		if (resendOnly && resendcount[i] <= 0 && !remoteresend[i] && nettics[i])
++		// [BZ] While all wait for one, the others need a sign of life.
++		const bool alive = bz_netlive && i != 0 && I_msTime () - bz_sent[i] > 500;
++		if (resendOnly && resendcount[i] <= 0 && !remoteresend[i] && nettics[i] && !alive)
+ 		{
+ 			continue;
+ 		}
+@@ -1187,10 +1223,11 @@ void NetUpdate (void)
+ 		case 2: resendto[i] = nettics[i]; break;
+ 		}
+ 
+-		if (numtics == 0 && resendOnly && !remoteresend[i] && nettics[i])
++		if (numtics == 0 && resendOnly && !remoteresend[i] && nettics[i] && !alive)
+ 		{
+ 			continue;
+ 		}
++		bz_sent[i] = I_msTime ();
+ 
+ 		if (remoteresend[i])
+ 		{
+@@ -1238,7 +1275,7 @@ void NetUpdate (void)
+ 				{
+ 					for (l = 1, j = 0; j < MAXPLAYERS; j++)
+ 					{
+-						if (playeringame[j] && players[j].Bot == NULL && j != playerfornode[i] && j != consoleplayer)
++						if (((playeringame[j] && players[j].Bot == NULL) || bz_ghost[j]) && j != playerfornode[i] && j != consoleplayer)
+ 						{
+ 							playerbytes[l++] = j;
+ 							netbuffer[k++] = j;
+@@ -1435,7 +1472,7 @@ bool DoArbitrate (void *userdata)
+ 	{
+ 		if (netbuffer[0] == NCMD_EXIT)
+ 		{
+-			I_FatalError ("The game was aborted.");
++			I_Error ("A player left while the game began.\nHost it again.");
+ 		}
+ 
+ 		if (doomcom.remotenode == 0)
+@@ -1499,6 +1536,8 @@ bool DoArbitrate (void *userdata)
+ 		}
+ 	}
+ 
++	if (I_msTime () - bz_arbitrating > 15000) I_Error ("A player got lost while the game began.\nHost it again.");	// [BZ]
++
+ 	// If everybody already knows everything, it's time to go
+ 	if (consoleplayer == Net_Arbitrator)
+ 	{
+@@ -1562,6 +1601,8 @@ bool DoArbitrate (void *userdata)
+ 	return false;
+ }
+ 
++void BZ_NameYourself ();
++
+ bool D_ArbitrateNetStart (void)
+ {
+ 	ArbitrateData data;
+@@ -1572,6 +1613,7 @@ bool D_ArbitrateNetStart (void)
+ 		return true;
+ 
+ 	autostart = true;
++	bz_arbitrating = I_msTime ();
+ 
+ 	memset (data.playersdetected, 0, sizeof(data.playersdetected));
+ 	memset (data.gotsetup, 0, sizeof(data.gotsetup));
+@@ -1771,6 +1813,124 @@ bool D_CheckNetGame (void)
+ }
+ 
+ 
++//==========================================================================
++//
++// [BZ] A network game from the menu, while the program runs (bz_net.cpp)
++//
++//==========================================================================
++
++// Two green marines called "Player" are hard to tell apart.
++void BZ_NameYourself ()
++{
++	static const char *const colors[] = { "40 cf 00", "d0 30 20", "30 60 e0", "e0 c0 30" };
++	userinfo_t &me = players[consoleplayer].userinfo;
++	if (stricmp (me.GetName (), "Player") == 0)
++	{
++		FString text; text.Format ("Player %d", consoleplayer + 1);
++		UCVarValue v; v.String = text;
++		(*me.CheckKey (NAME_Name))->SetGenericRep (v, CVAR_String);
++	}
++	if (me.GetColor () == 0x40cf00 && consoleplayer < 4) me.ColorChanged (colors[consoleplayer]);
++}
++
++void BZ_ResetNet ()
++{
++	Net_ClearBuffers ();
++	memset (nodejustleft, 0, sizeof(nodejustleft));
++	memset (bz_ghost, 0, sizeof(bz_ghost));
++	memset (netdelay, 0, sizeof(netdelay));
++	lastaverage = mastertics = oldnettics = skiptics = 0;
++	hadlate = bz_lobby = false;
++	gametime = I_GetTime ();
++	NetMode = NET_PeerToPeer;
++	Net_Arbitrator = 0;
++	consoleplayer = 0;
++	ticdup = 1;
++	memset (&doomcom, 0, sizeof(doomcom));
++	doomcom.id = DOOMCOM_ID;
++	doomcom.ticdup = doomcom.numplayers = doomcom.numnodes = 1;
++	for (int i = 0; i < MAXPLAYERS; i++)
++	{
++		playeringame[i] = i == 0;
++		players[i].settings_controller = i == 0;
++		players[i].inconsistant = 0;
++		players[i].waiting = false;
++	}
++}
++
++bool BZ_BeginNetGame (int hostfor, const char *address)
++{
++	BZ_ResetNet ();
++	bz_lobby = true;
++	if (!BZ_OpenNetwork (hostfor, address)) return false;
++	consoleplayer = doomcom.consoleplayer;
++	// With more than two, everything goes through the host. Then all others hear the same if somebody drops out.
++	if (consoleplayer == 0) NetMode = doomcom.numnodes > 2 ? NET_PacketServer : NET_PeerToPeer;
++	D_SetupUserInfo ();
++	BZ_NameYourself ();
++	if (!D_ArbitrateNetStart ()) return false;
++	bz_lobby = false;
++	ticdup = doomcom.ticdup;
++	for (int i = 0; i < doomcom.numplayers; i++) playeringame[i] = true;
++	for (int i = 0; i < doomcom.numnodes; i++)
++	{
++		nodeingame[i] = true;
++		bz_heard[i] = I_msTime ();
++	}
++	for (int i = 0; i < MAXPLAYERS; i++) R_BuildPlayerTranslation (i);
++	gametime = I_GetTime ();
++	lastglobalrecvtime = gametime;
++	return true;
++}
++
++// A board that is switched off says no goodbye. After a while the others go on without it.
++static void BZ_DropSilent (int node)
++{
++	if (!bz_netlive || node == 0 || !nodeingame[node] || I_msTime () - bz_heard[node] < 20000) return;
++	const int who = playerfornode[node];
++	if (NetMode == NET_PeerToPeer) PlayerIsGone (node, who);
++	else if (consoleplayer == Net_Arbitrator) BZ_GuestLeft (node);
++	else BZ_NetOver ("The host is gone.");		// the others only knew each other through it
++}
++
++// With more than two players, all the others must lose the one who leaves in the same tic, or their games drift apart.
++// So the host goes on in their place, with their hands off the keys, and their removal travels with its own commands.
++static void BZ_GuestLeft (int node)
++{
++	const int who = playerfornode[node];
++	nodeingame[node] = false;
++	if (bz_ghost[who]) return;
++	bz_ghost[who] = true;
++	bz_ghostend[who] = INT_MAX;
++	Net_WriteByte (DEM_BZLEFT);
++	Net_WriteByte (who);
++}
++
++static void BZ_FillGhosts ()
++{
++	const int upto = maketic / ticdup;
++	for (int i = 0; i < MAXPLAYERS; i++)
++	{
++		if (!bz_ghost[i]) continue;
++		if (gametic > bz_ghostend[i]) { bz_ghost[i] = false; continue; }
++		for (int &t = nettics[nodeforplayer[i]]; t < upto; t++)
++		{
++			ticcmd_t &cmd = netcmds[i][t % BACKUPTICS];
++			memset (&cmd, 0, sizeof(cmd));
++			cmd.consistancy = consistancy[i][t % BACKUPTICS];
++			NetSpecs[i][t % BACKUPTICS].SetData (NULL, 0);
++		}
++	}
++}
++
++static void BZ_Left (int who)
++{
++	if (who < 0 || who >= MAXPLAYERS || !playeringame[who]) return;
++	nodeingame[nodeforplayer[who]] = false;
++	players[who].playerstate = PST_GONE;
++	bz_ghostend[who] = gametic + BACKUPTICS;	// by then everybody is past this tic
++}
++
+ //
+ // D_QuitNetGame
+ // Called before quitting to leave a net game
+@@ -1973,7 +2133,10 @@ void TryRunTics (void)
+ 
+ 		// Update time returned by I_GetTime, but only if we are stuck in this loop
+ 		if (lowtic < gametic + counts)
++		{
++			if (netgame) std::this_thread::sleep_for (std::chrono::milliseconds (1));	// [BZ] don't burn the battery while waiting
+ 			I_SetFrameTime();
++		}
+ 
+ 		// don't stay in here forever -- give the menu a chance to work
+ 		if (I_GetTime () - entertic >= 1)
+@@ -2011,7 +2174,10 @@ void TryRunTics (void)
  			if (debugfile) fprintf (debugfile, "run tic %d\n", gametic);
  			C_Ticker ();
  			M_Ticker ();
@@ -342,6 +1016,76 @@ index cc4f208..c6bcacd 100644
  			gametic++;
  
  			NetUpdate ();	// check for new console commands
+@@ -2047,7 +2213,10 @@ void Net_CheckLastReceived (int counts)
+ 						i, nettics[i], gametic + counts);
+ 					//Send resend request to the late node. Also mark the node as waiting to display it in the hud.
+ 					if (i != 0)
++					{
+ 						remoteresend[i] = players[playerfornode[i]].waiting = hadlate = true;
++						BZ_DropSilent (i);
++					}
+ 				}
+ 				else
+ 					players[playerfornode[i]].waiting = false;
+@@ -2060,6 +2229,7 @@ void Net_CheckLastReceived (int counts)
+ 				nettics[nodeforplayer[Net_Arbitrator]], gametic + counts);
+ 			//Send resend request to the Arbitrator. Also mark the Arbitrator as waiting to display it in the hud.
+ 			remoteresend[nodeforplayer[Net_Arbitrator]] = players[Net_Arbitrator].waiting = hadlate = true;
++			BZ_DropSilent (nodeforplayer[Net_Arbitrator]);
+ 		}
+ 	}
+ }
+@@ -2733,6 +2903,11 @@ void Net_DoCommand (int type, uint8_t **stream, int player)
+ 		F_AdvanceIntermission();
+ 		break;
+ 
++	case DEM_BZLEFT:
++		i = ReadByte (stream);
++		if (player == Net_Arbitrator) BZ_Left (i);
++		break;
++
+ 	case DEM_REVERTCAMERA:
+ 		players[player].camera = players[player].mo;
+ 		break;
+@@ -2806,6 +2981,10 @@ void Net_SkipCommand (int type, uint8_t **stream)
+ 			skip = strlen ((char *)(*stream)) + 5;
+ 			break;
+ 
++		case DEM_BZLEFT:
++			skip = 1;
++			break;
++
+ 		case DEM_SETINV:
+ 			skip = strlen((char *)(*stream)) + 6;
+ 			break;
+diff --git a/src/d_protocol.cpp b/src/d_protocol.cpp
+index 06caca4..c1682ce 100644
+--- a/src/d_protocol.cpp
++++ b/src/d_protocol.cpp
+@@ -465,7 +465,10 @@ void RunNetSpecs (int player, int buf)
+ 				int type = ReadByte (&stream);
+ 				Net_DoCommand (type, &stream, player);
+ 			}
+-			if (!demorecording)
++			// BrutalZero: with more than two players the host may run a tic before it has passed it on, and then the
++			// others never heard of the commands in it, such as a change of weapon. The next tic in this place
++			// overwrites them anyway.
++			if (!demorecording && !netgame)
+ 				NetSpecs[player][buf].SetData (NULL, 0);
+ 		}
+ 	}
+diff --git a/src/d_protocol.h b/src/d_protocol.h
+index ddae331..57b3a2d 100644
+--- a/src/d_protocol.h
++++ b/src/d_protocol.h
+@@ -162,6 +162,7 @@ enum EDemoCommand
+ 	DEM_NETEVENT,		// 70 String: Event name, Byte: Arg count; each arg is a 4-byte int
+ 	DEM_MDK,			// 71 String: Damage type
+ 	DEM_SETINV,			// 72 SetInventory
++	DEM_BZLEFT,			// 73 [BZ] Byte: player who left (packet server)
+ };
+ 
+ // The following are implemented by cht_DoCheat in m_cheat.cpp
 diff --git a/src/dthinker.cpp b/src/dthinker.cpp
 index 55217d5..b6b4b2c 100644
 --- a/src/dthinker.cpp
@@ -398,7 +1142,7 @@ index 55217d5..b6b4b2c 100644
  		VMCall(func, params, 1, nullptr, 0);
  	}
 diff --git a/src/g_game.cpp b/src/g_game.cpp
-index 73256be..b8a17f3 100644
+index 73256be..136d12e 100644
 --- a/src/g_game.cpp
 +++ b/src/g_game.cpp
 @@ -142,6 +142,7 @@ EXTERN_CVAR (Float, con_midtime);
@@ -454,7 +1198,21 @@ index 73256be..b8a17f3 100644
  	int i;
  	gamestate_t	oldgamestate;
  
-@@ -2842,7 +2858,7 @@ void G_DoPlayDemo (void)
+@@ -1410,6 +1426,13 @@ bool G_CheckSpot (int playernum, FPlayerStart *mthing)
+ 	}
+ 	spot.Z += P_PointInSector (spot)->floorplane.ZatPoint (spot);
+ 
++	// BrutalZero: the mod's marines pass through each other, so the check below finds nothing wrong with a place where
++	// somebody stands. Then the newcomer's arrival killed both.
++	if (deathmatch)
++		for (i = 0; i < MAXPLAYERS; i++)
++			if (i != playernum && playeringame[i] && players[i].mo && players[i].mo->health > 0 && players[i].mo->Distance2D (spot.X, spot.Y) < 64)
++				return false;
++
+ 	if (!players[playernum].mo)
+ 	{ // first spawn of level, before corpses
+ 		for (i = 0; i < playernum; i++)
+@@ -2842,7 +2865,7 @@ void G_DoPlayDemo (void)
  	else
  	{
  		// don't spend a lot of time in loadlevel 
@@ -526,6 +1284,429 @@ index 9ed3e24..a6d18cf 100644
  	if (num == 0)
  	{
  		num = crosshair;
+diff --git a/src/i_net.cpp b/src/i_net.cpp
+index a63a145..c2163e9 100644
+--- a/src/i_net.cpp
++++ b/src/i_net.cpp
+@@ -47,6 +47,8 @@
+ #	include <errno.h>
+ #	include <unistd.h>
+ #	include <netdb.h>
++#	include <ifaddrs.h>
++#	include <net/if.h>
+ #	include <sys/ioctl.h>
+ #	ifdef __sun
+ #		include <fcntl.h>
+@@ -62,6 +64,8 @@
+ #include "st_start.h"
+ #include "m_misc.h"
+ 
++#include "bz_net.h"
++#include "i_time.h"
+ #include "i_net.h"
+ 
+ // As per http://support.microsoft.com/kb/q192599/ the standard
+@@ -97,6 +101,8 @@ static u_short DOOMPORT = (IPPORT_USERRESERVED + 29);
+ static SOCKET mysocket = INVALID_SOCKET;
+ static sockaddr_in sendaddress[MAXNETNODES];
+ static uint8_t sendplayer[MAXNETNODES];
++static uint64_t heard[MAXNETNODES];		// [BZ] when a node last said something in the lobby, ms
++static bool anyhost;						// [BZ] no address given: the first host to answer it is
+ 
+ #ifdef __WIN32__
+ const char *neterror (void);
+@@ -113,7 +119,8 @@ enum
+ 	PRE_CONACK,				// Sent from host to guest to acknowledge PRE_CONNECT receipt
+ 	PRE_ALLFULL,			// Sent from host to an unwanted guest
+ 	PRE_ALLHEREACK,			// Sent from guest to host to acknowledge PRE_ALLHEREACK receipt
+-	PRE_GO					// Sent from host to guest to continue game startup
++	PRE_GO,					// Sent from host to guest to continue game startup
++	PRE_OTHERDATA			// [BZ] Sent from host to a guest whose game data is not the same
+ };
+ 
+ // Set PreGamePacket.fake to this so that the game rejects any pregame packets
+@@ -151,7 +158,7 @@ SOCKET UDPsocket (void)
+ 	// allocate a socket
+ 	s = socket (PF_INET, SOCK_DGRAM, IPPROTO_UDP);
+ 	if (s == INVALID_SOCKET)
+-		I_FatalError ("can't create socket: %s", neterror ());
++		I_Error ("can't create socket: %s", neterror ());
+ 
+ 	return s;
+ }
+@@ -171,7 +178,7 @@ void BindToLocalPort (SOCKET s, u_short port)
+ 						
+ 	v = bind (s, (sockaddr *)&address, sizeof(address));
+ 	if (v == SOCKET_ERROR)
+-		I_FatalError ("BindToPort: %s", neterror ());
++		I_Error ("BindToPort: %s", neterror ());
+ }
+ 
+ int FindNode (const sockaddr_in *address)
+@@ -401,7 +408,7 @@ void BuildAddress (sockaddr_in *address, const char *name)
+ 	{
+ 		hostentry = gethostbyname (target);
+ 		if (!hostentry)
+-			I_FatalError ("gethostbyname: couldn't find %s\n%s", target.GetChars(), neterror());
++			I_Error ("Could not find %s", target.GetChars());
+ 		address->sin_addr.s_addr = *(int *)hostentry->h_addr_list[0];
+ 		Printf ("Node number %d, hostname %s\n",
+ 			doomcom.numnodes, hostentry->h_name);
+@@ -489,6 +496,16 @@ static void SendConAck (int num_connected, int num_needed)
+ 	StartScreen->NetProgress (doomcom.numnodes);
+ }
+ 
++static void DropGuest (int node)
++{
++	doomcom.numnodes--;
++	for (; node < doomcom.numnodes; node++)
++	{
++		sendaddress[node] = sendaddress[node+1];
++		heard[node] = heard[node+1];
++	}
++}
++
+ bool Host_CheckForConnects (void *userdata)
+ {
+ 	PreGamePacket packet;
+@@ -496,16 +513,24 @@ bool Host_CheckForConnects (void *userdata)
+ 	sockaddr_in *from;
+ 	int node;
+ 
+-	while ( (from = PreGet (&packet, sizeof(packet), false)) )
++	const uint64_t now = I_msTime ();
++	while ( memset (&packet, 0, sizeof(packet)), (from = PreGet (&packet, sizeof(packet), true)) )
+ 	{
+ 		if (packet.Fake != PRE_FAKE)
+ 		{
+ 			continue;
+ 		}
++		node = FindNode (from);
++		if (node > 0) heard[node] = now;
+ 		switch (packet.Message)
+ 		{
+ 		case PRE_CONNECT:
+-			node = FindNode (from);
++			if (packet.machines[0].address != BZ_NetSignature ())
++			{ // [BZ] Another version or other game data: the two games would drift apart.
++				packet.Message = PRE_OTHERDATA;
++				PreSend (&packet, 2, from);
++				break;
++			}
+ 			if (doomcom.numnodes == numplayers)
+ 			{
+ 				if (node == -1)
+@@ -524,6 +549,7 @@ bool Host_CheckForConnects (void *userdata)
+ 				{
+ 					node = doomcom.numnodes++;
+ 					sendaddress[node] = *from;
++					heard[node] = now;
+ 					StartScreen->NetMessage ("Got connect from node %d.", node);
+ 				}
+ 
+@@ -533,17 +559,10 @@ bool Host_CheckForConnects (void *userdata)
+ 			break;
+ 
+ 		case PRE_DISCONNECT:
+-			node = FindNode (from);
+-			if (node >= 0)
++			if (node > 0)
+ 			{
+ 				StartScreen->NetMessage ("Got disconnect from node %d.", node);
+-				doomcom.numnodes--;
+-				while (node < doomcom.numnodes)
+-				{
+-					sendaddress[node] = sendaddress[node+1];
+-					node++;
+-				}
+-
++				DropGuest (node);
+ 				// Let remaining guests know that somebody left.
+ 				SendConAck (doomcom.numnodes, numplayers);
+ 			}
+@@ -553,38 +572,20 @@ bool Host_CheckForConnects (void *userdata)
+ 			break;
+ 		}
+ 	}
+-	if (doomcom.numnodes < numplayers)
++	// [BZ] A guest whose board went off or out of reach says nothing at all.
++	for (node = doomcom.numnodes - 1; node > 0; node--)
++		if (now - heard[node] > 6000) DropGuest (node);
++	if (doomcom.numnodes < numplayers && !(BZ_NetStartNow () && doomcom.numnodes > 1))
+ 	{
+ 		// Send message to everyone as a keepalive
+ 		SendConAck(doomcom.numnodes, numplayers);
+ 		return false;
+ 	}
+ 
+-	// It's possible somebody bailed out after all players were found.
+-	// Unfortunately, this isn't guaranteed to catch all of them.
+-	// Oh well. Better than nothing.
+-	while ( (from = PreGet (&packet, sizeof(packet), false)) )
+-	{
+-		if (packet.Fake == PRE_FAKE && packet.Message == PRE_DISCONNECT)
+-		{
+-			node = FindNode (from);
+-			if (node >= 0)
+-			{
+-				doomcom.numnodes--;
+-				while (node < doomcom.numnodes)
+-				{
+-					sendaddress[node] = sendaddress[node+1];
+-					node++;
+-				}
+-				// Let remaining guests know that somebody left.
+-				SendConAck (doomcom.numnodes, numplayers);
+-			}
+-			break;
+-		}
+-	}
+-	return doomcom.numnodes >= numplayers;
++	return true;
+ }
+ 
++static uint64_t allherefrom;
+ bool Host_SendAllHere (void *userdata)
+ {
+ 	int *gotack = (int *)userdata;	// ackcount is at gotack[MAXNETNODES]
+@@ -625,8 +626,11 @@ bool Host_SendAllHere (void *userdata)
+ 		PreSend (&packet, 4 + spot*8, &sendaddress[node]);
+ 	}
+ 
++	if (!allherefrom) allherefrom = I_msTime ();
++	if (I_msTime () - allherefrom > 10000) I_Error ("A player got lost.\nHost the game again.");
++
+ 	// Check for replies.
+-	while ( (from = PreGet (&packet, sizeof(packet), false)) )
++	while ( (from = PreGet (&packet, sizeof(packet), true)) )
+ 	{
+ 		if (packet.Fake == PRE_FAKE && packet.Message == PRE_ALLHEREACK)
+ 		{
+@@ -647,17 +651,23 @@ bool Host_SendAllHere (void *userdata)
+ 	return gotack[MAXNETNODES] == doomcom.numnodes - 1;
+ }
+ 
++static bool HostGameFor (int numplayers);
+ bool HostGame (int i)
+ {
+-	PreGamePacket packet;
+ 	int numplayers;
+-	int node;
+-	int gotack[MAXNETNODES+1];
+ 
+ 	if ((i == Args->NumArgs() - 1) || !(numplayers = atoi (Args->GetArg(i+1))))
+ 	{	// No player count specified, assume 2
+ 		numplayers = 2;
+ 	}
++	return HostGameFor (numplayers);
++}
++
++static bool HostGameFor (int numplayers)
++{
++	PreGamePacket packet;
++	int node, i;
++	int gotack[MAXNETNODES+1];
+ 
+ 	if (numplayers > MAXNETNODES)
+ 	{
+@@ -684,6 +694,7 @@ bool HostGame (int i)
+ 	doomcom.numnodes = 1;
+ 
+ 	StartScreen->NetInit ("Waiting for players", numplayers);
++	StartScreen->NetProgress (1);
+ 
+ 	// Wait for numplayers-1 different connections
+ 	if (!StartScreen->NetLoop (Host_CheckForConnects, (void *)(intptr_t)numplayers))
+@@ -694,6 +705,7 @@ bool HostGame (int i)
+ 
+ 	// Now inform everyone of all machines involved in the game
+ 	memset (gotack, 0, sizeof(gotack));
++	allherefrom = 0;
+ 	StartScreen->NetMessage ("Sending all here.");
+ 	StartScreen->NetInit ("Done waiting", 1);
+ 
+@@ -732,7 +744,25 @@ bool HostGame (int i)
+ 
+ // This routine is used by a guest to notify the host of its presence.
+ // Once that host acknowledges receipt of the notification, this routine
+-// is never called again.
++// is never called again. Guest_ContactHost, below.
++
++// [BZ] Calls on every network this board is in.
++static void CallOut (const void *buffer, int length)
++{
++	int yes = 1;
++	setsockopt (mysocket, SOL_SOCKET, SO_BROADCAST, (const char *)&yes, sizeof(yes));
++	ifaddrs *all, *a;
++	if (getifaddrs (&all) != 0) return;
++	for (a = all; a; a = a->ifa_next)
++	{
++		if (!a->ifa_addr || a->ifa_addr->sa_family != AF_INET || !(a->ifa_flags & IFF_BROADCAST) || !(a->ifa_flags & IFF_RUNNING) || !a->ifa_broadaddr) continue;
++		sockaddr_in to = *(sockaddr_in *)a->ifa_broadaddr;
++		to.sin_family = AF_INET;
++		to.sin_port = htons (DOOMPORT);
++		sendto (mysocket, (const char *)buffer, length, 0, (sockaddr *)&to, sizeof(to));
++	}
++	freeifaddrs (all);
++}
+ 
+ bool Guest_ContactHost (void *userdata)
+ {
+@@ -740,31 +770,55 @@ bool Guest_ContactHost (void *userdata)
+ 	PreGamePacket packet;
+ 
+ 	// Let the host know we are here.
+-	packet.Fake = PRE_FAKE;
+-	packet.Message = PRE_CONNECT;
+-	PreSend (&packet, 2, &sendaddress[1]);
++	static uint64_t called;
++	if (I_msTime () - called > 250)
++	{
++		called = I_msTime ();
++		memset (&packet, 0, sizeof(packet));
++		packet.Fake = PRE_FAKE;
++		packet.Message = PRE_CONNECT;
++		packet.machines[0].address = BZ_NetSignature ();
++		if (anyhost) CallOut (&packet, 12);
++		else PreSend (&packet, 12, &sendaddress[1]);
++	}
+ 
+ 	// Listen for a reply.
+ 	while ( (from = PreGet (&packet, sizeof(packet), true)) )
+ 	{
++		if (anyhost && packet.Fake == PRE_FAKE && packet.Message == PRE_CONACK)
++		{
++			sendaddress[1] = *from;
++			anyhost = false;
++		}
++		if (packet.Fake == PRE_FAKE && packet.Message == PRE_OTHERDATA && (anyhost || FindNode(from) == 1))
++		{
++			doomcom.numnodes = 0;
++			I_Error ("The host has another version of the game.\nBoth need the same version, and the same\ndoom2.wad if you use your own.");
++		}
+ 		if (packet.Fake == PRE_FAKE && FindNode(from) == 1)
+ 		{
++			if (packet.Message == PRE_ALLHERE)
++			{ // [BZ] missed its answer; it goes on repeating this until we say something
++				heard[1] = I_msTime ();
++				return true;
++			}
+ 			if (packet.Message == PRE_CONACK)
+ 			{
+ 				StartScreen->NetMessage ("Total players: %d", packet.NumNodes);
+-				StartScreen->NetInit ("Waiting for other players", packet.NumNodes);
++				StartScreen->NetInit ("You are in. The host starts the game.", packet.NumNodes);
++				heard[1] = I_msTime ();
+ 				StartScreen->NetProgress (packet.NumPresent);
+ 				return true;
+ 			}
+ 			else if (packet.Message == PRE_DISCONNECT)
+ 			{
+ 				doomcom.numnodes = 0;
+-				I_FatalError ("The host cancelled the game.");
++				I_Error ("The host cancelled the game.");
+ 			}
+ 			else if (packet.Message == PRE_ALLFULL)
+ 			{
+ 				doomcom.numnodes = 0;
+-				I_FatalError ("The game is full.");
++				I_Error ("The game is full, or it has begun.");
+ 			}
+ 		}
+ 	}
+@@ -780,12 +834,18 @@ bool Guest_WaitForOthers (void *userdata)
+ 	sockaddr_in *from;
+ 	PreGamePacket packet;
+ 
+-	while ( (from = PreGet (&packet, sizeof(packet), false)) )
++	while ( (from = PreGet (&packet, sizeof(packet), true)) )
+ 	{
+-		if (packet.Fake != PRE_FAKE || FindNode(from) != 1)
++		if (FindNode(from) != 1)
+ 		{
+ 			continue;
+ 		}
++		heard[1] = I_msTime ();
++		if (packet.Fake != PRE_FAKE)
++		{ // [BZ] The host is past "Go", all eight of which got lost. It repeats what it says now.
++			if ((packet.Fake & NCMD_SETUP) && doomcom.consoleplayer > 0) return true;
++			continue;
++		}
+ 		switch (packet.Message)
+ 		{
+ 		case PRE_CONACK:
+@@ -825,11 +885,13 @@ bool Guest_WaitForOthers (void *userdata)
+ 			return true;
+ 
+ 		case PRE_DISCONNECT:
+-			I_FatalError ("The host cancelled the game.");
++			I_Error ("The host cancelled the game.");
+ 			break;
+ 		}
+ 	}
+ 
++	if (I_msTime () - heard[1] > 6000) I_Error ("The host is gone.");	// [BZ]
++
+ 	packet.Fake = PRE_FAKE;
+ 	packet.Message = PRE_KEEPALIVE;
+ 	PreSend(&packet, 2, &sendaddress[1]);
+@@ -837,6 +899,7 @@ bool Guest_WaitForOthers (void *userdata)
+ 	return false;
+ }
+ 
++static bool JoinGameAt (const char *address);
+ bool JoinGame (int i)
+ {
+ 	if ((i == Args->NumArgs() - 1) ||
+@@ -844,16 +907,22 @@ bool JoinGame (int i)
+ 		(Args->GetArg(i+1)[0] == '+'))
+ 		I_FatalError ("You need to specify the host machine's address");
+ 
++	return JoinGameAt (Args->GetArg(i+1));
++}
++
++static bool JoinGameAt (const char *address)
++{
+ 	StartNetwork (true);
+ 
+ 	// Host is always node 1
+-	BuildAddress (&sendaddress[1], Args->GetArg(i+1));
++	anyhost = address == nullptr;
++	if (!anyhost) BuildAddress (&sendaddress[1], address);
+ 	sendplayer[1] = 0;
+ 	doomcom.numnodes = 2;
+ 
+ 
+ 	// Let host know we are here
+-	StartScreen->NetInit ("Contacting host", 0);
++	StartScreen->NetInit ("Looking for a host", 0);
+ 
+ 	if (!StartScreen->NetLoop (Guest_ContactHost, NULL))
+ 	{
+@@ -987,6 +1056,23 @@ int I_InitNetwork (void)
+ }
+ 
+ 
++// [BZ] The same from the menu
++bool BZ_OpenNetwork (int players, const char *address)
++{
++	BZ_CloseNetwork (false);
++	memset (&doomcom, 0, sizeof(doomcom));
++	memset (sendaddress, 0, sizeof(sendaddress));
++	doomcom.ticdup = 1;
++	return players ? HostGameFor (players) : JoinGameAt (address);
++}
++
++void BZ_CloseNetwork (bool abort)
++{
++	if (abort && mysocket != INVALID_SOCKET && doomcom.id != DOOMCOM_ID && !anyhost) SendAbort ();
++	CloseNetwork ();
++	anyhost = false;
++}
++
+ void I_NetCmd (void)
+ {
+ 	if (doomcom.command == CMD_SEND)
 diff --git a/src/menu/menu.cpp b/src/menu/menu.cpp
 index ec9f382..cb592ae 100644
 --- a/src/menu/menu.cpp
@@ -678,7 +1859,7 @@ index 06d2a24..5df7154 100644
  		else if (renderradius > 0)
  			touching_rendersectors = P_CreateSecNodeList(this, RenderRadius(), ctx != nullptr ? ctx->render_list : nullptr, &sector_t::touching_renderthings);
 diff --git a/src/p_mobj.cpp b/src/p_mobj.cpp
-index 000deae..5919721 100644
+index 000deae..2177cc8 100644
 --- a/src/p_mobj.cpp
 +++ b/src/p_mobj.cpp
 @@ -3587,6 +3587,38 @@ DEFINE_ACTION_FUNCTION(AActor, CheckPortalTransition)
@@ -742,7 +1923,17 @@ index 000deae..5919721 100644
  	if (flags5 & MF5_NOINTERACTION)
  	{
  		// only do the minimally necessary things here to save time:
-@@ -7649,3 +7696,25 @@ void PrintMiscActorInfo(AActor *query)
+@@ -5527,7 +5574,8 @@ AActor *P_SpawnMapThing (FMapThing *mthing, int position)
+ 		case SMT_DeathmatchStart:
+ 		{
+ 			// count deathmatch start positions
+-			FPlayerStart start(mthing, 0);
++			// BrutalZero: type 0 means "no such start" to G_CheckSpot, which so found every one of them taken
++			FPlayerStart start(mthing, 1);
+ 			level.deathmatchstarts.Push(start);
+ 			return NULL;
+ 		}
+@@ -7649,3 +7697,25 @@ void PrintMiscActorInfo(AActor *query)
  		Printf("State:%s, Tics: %d\n", sn.GetChars(), query->tics);
  	}
  }
@@ -921,7 +2112,7 @@ index df03e61..b6a410b 100644
  	times[17].Unclock();
  
 diff --git a/src/p_tick.cpp b/src/p_tick.cpp
-index c115326..9d0c66c 100644
+index c115326..55aeb14 100644
 --- a/src/p_tick.cpp
 +++ b/src/p_tick.cpp
 @@ -41,7 +41,9 @@
@@ -934,7 +2125,7 @@ index c115326..9d0c66c 100644
  extern gamestate_t wipegamestate;
  
  //==========================================================================
-@@ -52,6 +54,28 @@ extern gamestate_t wipegamestate;
+@@ -52,6 +54,35 @@ extern gamestate_t wipegamestate;
  // pauses sound effects and possibly music. If the ticker should not be
  // paused, then it returns false but does not unpause anything.
  //
@@ -955,15 +2146,22 @@ index c115326..9d0c66c 100644
 +		if (a->health > 0) { alive++; hp += a->health; }
 +		mx += a->X(); my += a->Y(); mz += a->Z();
 +	}
-+	fprintf(f, "%d %.4f %.4f %.4f %.3f %d %d %d %.4f %.4f %.4f %u %d %d\n", level.maptime, p ? p->X() : 0, p ? p->Y() : 0, p ? p->Z() : 0,
++	fprintf(f, "%d %.4f %.4f %.4f %.3f %d %d %d %.4f %.4f %.4f %u %d %d", level.maptime, p ? p->X() : 0, p ? p->Y() : 0, p ? p->Z() : 0,
 +		p ? p->Angles.Yaw.Degrees : 0, p ? p->health : 0, alive, hp, mx, my, mz, FRandom::StaticSumSeeds(), others, waiting);
++	for (int i = 0; i < MAXPLAYERS; i++)
++	{
++		AActor *q = playeringame[i] ? players[i].mo : nullptr;
++		if (q) fprintf(f, " %d:%.4f,%.4f,%.4f,%.3f,%.3f,%d,%d,%s", i, q->X(), q->Y(), q->Z(), q->Angles.Yaw.Degrees, q->Angles.Pitch.Degrees, q->health,
++			players[i].fragcount, players[i].ReadyWeapon ? players[i].ReadyWeapon->GetClass()->TypeName.GetChars() : "-");
++	}
++	fputc('\n', f);
 +	fflush(f);
 +}
 +
  //==========================================================================
  
  bool P_CheckTickerPaused ()
-@@ -139,7 +163,8 @@ void P_Ticker (void)
+@@ -139,7 +170,8 @@ void P_Ticker (void)
  	TThinkerIterator<AActor> it;
  	AActor *ac;
  
@@ -973,7 +2171,7 @@ index c115326..9d0c66c 100644
  	{
  		ac->ClearInterpolation();
  	}
-@@ -173,4 +198,6 @@ void P_Ticker (void)
+@@ -173,4 +205,6 @@ void P_Ticker (void)
  		if (players[consoleplayer].mo->Vel.Length() > level.max_velocity) { level.max_velocity = players[consoleplayer].mo->Vel.Length(); }
  		level.avg_velocity += (players[consoleplayer].mo->Vel.Length() - level.avg_velocity) / level.maptime;
  	}
@@ -1921,7 +3119,7 @@ index 0a2dded..c809c1c 100644
  
  void FSoftwareRenderer::RemapVoxels()
 diff --git a/src/swrenderer/scene/r_opaque_pass.cpp b/src/swrenderer/scene/r_opaque_pass.cpp
-index 12e1ab2..94774b0 100644
+index 12e1ab2..69cdc5c 100644
 --- a/src/swrenderer/scene/r_opaque_pass.cpp
 +++ b/src/swrenderer/scene/r_opaque_pass.cpp
 @@ -1,3 +1,4 @@
@@ -1966,7 +3164,7 @@ index 12e1ab2..94774b0 100644
  	//
  	// RenderBSPNode
  	// Renders all subsectors below a given node, traversing subtree recursively.
-@@ -900,8 +924,16 @@ namespace swrenderer
+@@ -900,8 +924,18 @@ namespace swrenderer
  		for (auto p = sec->touching_renderthings; p != nullptr; p = p->m_snext)
  		{
  			auto thing = p->m_thing;
@@ -1976,6 +3174,8 @@ index 12e1ab2..94774b0 100644
 +			// leave out here, always the same specks, before working out where on the screen each one would be.
 +			if (r_fxscale < 0.4f && !thing->Vel.isZero() && BZ_IsLooks(thing) &&
 +				(uint32_t(uintptr_t(thing) >> 5) * 2654435761u >> 27) > 5 + r_fxscale * 64) continue;
++			// BrutalZero: the vehicle around you is for the other players to see
++			if ((thing->flags8 & MF8_BZCOSMETIC) && thing->master && thing->master == Thread->Viewport->viewpoint.camera) continue;
 +			// BrutalZero: an actor in one sector only can't come up twice, and that is most of them.
 +			auto only = thing->touching_rendersectors;
 +			if (only == nullptr || only->m_tnext != nullptr)
@@ -1985,7 +3185,7 @@ index 12e1ab2..94774b0 100644
  			//if (thing->validcount == validcount) continue;
  			//thing->validcount = validcount;
  
-@@ -941,7 +973,7 @@ namespace swrenderer
+@@ -941,7 +975,7 @@ namespace swrenderer
  				ThingSprite sprite;
  				int spritenum = thing->sprite;
  				bool isPicnumOverride = thing->picnum.isValid();
@@ -1994,7 +3194,7 @@ index 12e1ab2..94774b0 100644
  				if (r_modelscene && r_models_carmack && modelframe && (thing->Pos() - Thread->Viewport->viewpoint.Pos).LengthSquared() < model_distance_cull)
  				{
  					DVector3 pos = thing->InterpolatedPosition(Thread->Viewport->viewpoint.TicFrac);
-@@ -1096,7 +1128,11 @@ namespace swrenderer
+@@ -1096,7 +1130,11 @@ namespace swrenderer
  			else
  			{
  				auto &viewpoint = Thread->Viewport->viewpoint;

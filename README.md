@@ -19,6 +19,7 @@ from [Project Brutality](https://github.com/pa1nki113r/Project_Brutality), on a 
 - **People more than monsters**: nine out of ten enemies are soldiers.
 - **26 guns** that look and sound like one set.
 - **A motorcycle, a tank and a walker** to drive.
+- **Co-op and deathmatch** over Wi-Fi, for two to four CardputerZeros.
 - **Made for the small screen**: bright enemies, large letters, an arrow to your next goal.
 - **Short waits**: 5 to 6 s to the menu, 0.5 to 5 s for a level, always with a moving bar.
 
@@ -33,13 +34,13 @@ build it on your computer, which needs [Docker](https://www.docker.com) and abou
 
    ```sh
    ./build.sh
-   scp build/brutalzero_0.4.5_arm64.deb <user>@<cardputerzero>:
+   scp build/brutalzero_0.5.0_arm64.deb <user>@<cardputerzero>:
    ```
 
 3. Install it there, and open **Brutal Doom** in the launcher:
 
    ```sh
-   sudo apt install ./brutalzero_0.4.5_arm64.deb
+   sudo apt install ./brutalzero_0.5.0_arm64.deb
    ```
 
 It needs Debian 13 for arm64, as on the CardputerZero. `sudo apt remove brutalzero` takes it off again.
@@ -101,6 +102,26 @@ The motorcycle has four gears and no gun: 118 km/h is the weapon. Walls and bodi
 - Haze hides the far end of a street, and enemies too far away to make out neither notice you nor shoot.
 - Nobody appears behind you: soldiers the pack teleports in later stand on the level from the start.
 
+## Multiplayer
+
+Two to four CardputerZeros on the same Wi-Fi play together: the story as a team, or against each other.
+
+![A friend in the tank, with health and direction at the edge of the screen](docs/pictures/coop.png)
+
+1. One of you picks **Multiplayer > Host co-op** or **Host deathmatch** in the main menu, after choosing the level there.
+2. The others pick **Join a game**. The host is found without typing an address.
+3. The host presses **Enter** as soon as everybody is in. With four players it starts by itself.
+
+- **Co-op** has all 16 levels. Weapons on the map stay for everybody, and you can't hurt each other. Whoever falls gets up
+  again on the same spot with **E**. The edge of the screen shows each friend's health and where they are.
+- **Deathmatch** has seven levels, without soldiers and demons. The first to reach the chosen number of frags wins, and a
+  new round starts on the same level.
+- **Your name** and **your colour** are in the same menu. **Leave the game** is there as well.
+- A game can't be joined once it has started. If the host leaves a game of three or four, it ends for all.
+- Everybody needs the same version of the game, and the same `doom2.wad` or `mod.pk3` if you use your own.
+- If the Wi-Fi keeps boards from seeing each other, as guest networks often do, open the console on the guest with `` ` ``
+  and type `bz_join` and the address that the host's screen shows.
+
 ## Weapons
 
 | Key | Guns | Ammunition |
@@ -144,7 +165,8 @@ Open the console with the `` ` `` key and type, for example, `bz_arrow 0`. The g
 
 - `./build.sh package` builds the package again without the engine.
 - `./test.sh` installs it in a clean Debian box, starts every level, fires every gun, drives every vehicle, and reads
-  back what the panel shows from start-up through the menu into a new game.
+  back what the panel shows from start-up through the menu into a new game. It also plays network games of three and four
+  and compares every tic.
 - [docs/ENGINE.md](docs/ENGINE.md) tells how the game got fast enough, how to measure it, and what was changed in the
   renderer.
 
