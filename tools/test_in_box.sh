@@ -94,6 +94,28 @@ for (`unzip -p /usr/share/brutalzero/brutalzero.pk3 VEHICLES STORY`) { if (/Play
 my %seen; @w = grep { !$seen{lc $_}++ } @w; my @bad = grep { !defined $s{lc $_} || $s{lc $_} =~ /not present/ } @w; print scalar(@w), " @bad\n"; exit(@bad || @w < 100);
 P
 apt-get install -y -qq --no-install-recommends unzip > /dev/null 2>&1; heard=$(perl /tmp/sounds.pl) && ok "$heard sounds, none missing" || no "sounds without a file: $heard"
+# Nothing may stay undrawn. With the screen painted white before each picture, a hole is white: 0.4.3 had thousands of dots.
+apt-get install -y -qq --no-install-recommends python3-minimal > /dev/null 2>&1
+cat > /tmp/white.py <<'P'
+import struct, sys, zlib
+d = open(sys.argv[1], "rb").read(); at, data, pal = 8, b"", None
+while at < len(d):
+    n, k = struct.unpack_from(">I4s", d, at); body = d[at + 8:at + 8 + n]; at += n + 12
+    if k == b"IHDR": w, h, _, kind = struct.unpack_from(">IIBB", body)
+    if k == b"PLTE": pal = body
+    if k == b"IDAT": data += body
+data = zlib.decompress(data); s = 1 if kind == 3 else 3; row = bytearray(w * s); white = 0
+for y in range(h):
+    f, line = data[y * (w * s + 1)], bytearray(data[y * (w * s + 1) + 1:(y + 1) * (w * s + 1)])
+    for i in range(w * s):
+        a, b, c = line[i - s] if i >= s else 0, row[i], row[i - s] if i >= s else 0; p = a + b - c
+        line[i] = line[i] + (0, a, b, (a + b) // 2, min((abs(p - a), 0, a), (abs(p - b), 1, b), (abs(p - c), 2, c))[2])[f] & 255
+    row = line; white += sum(min(pal[3 * v:3 * v + 3] if s == 1 else line[3 * i:3 * i + 3]) > 250 for i, v in enumerate(line if s == 1 else range(w)))
+print(white)
+P
+useradd -m t-sky; su t-sky -c "{ printf 'notarget; god; wait 60; r_clearbuffer 2; '; n=0; for p in '-5841 -552' '-7393 -1618' '-11910 1799'; do n=\$((n + 1)); printf 'warp %s; wait 6; ' \"\$p\"; for a in 1 2 3 4 5 6 7 8; do printf '+left; wait 12; -left; wait 2; screenshot /home/t-sky/%s.%s.png; ' \$n \$a; done; echo; echo \"exec /home/t-sky/\$n.cfg\"; done; } > ~/all; awk '/^exec/ { print >> f; f = \"/home/t-sky/\" ++n \".cfg\"; next } { if (!f) f = \"/home/t-sky/0.cfg\"; printf \"%s\", \$0 >> f }' ~/all; echo 'wait 3; quit' >> ~/3.cfg; SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +skill 1 +map map12 +exec ~/0.cfg" > /tmp/sky.log 2>&1
+holes=0; shots=0; for f in /home/t-sky/*.png; do v=$(python3 -I /tmp/white.py "$f"); shots=$((shots + 1)); [ "${v:-9999}" -gt "$holes" ] && holes=${v:-9999}; done
+[ "$shots" = 24 ] && [ "$holes" -lt 40 ] && ok "the far land and the sky are whole in $shots views" || no "undrawn dots in the far land or the sky: $holes in one of $shots views"
 # The vehicles: get in, drive and shoot, get out; and the enemy's tank on the third level is there.
 ride() { useradd -m "t-ride-$1"; echo "god; notarget; wait 60; warp $2; wait 8; +use; wait 2; -use; wait 30; printinv; echo RIDING; +forward; +attack; wait 40; -attack; -forward; +use; wait 2; -use; wait 30; printinv; wait 5; quit" > /home/t-ride-$1/$1.cfg
     su "t-ride-$1" -c "SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +skill 1 +map $1 +exec ~/$1.cfg" > /tmp/ride.$1.log 2>&1

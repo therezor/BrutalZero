@@ -9,7 +9,6 @@ the dialogue goes from scripts meant for 640x400 to our own subtitles (mod/STORY
 import collections, concurrent.futures as cf, io, os, re, struct, subprocess, sys, zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from raw_art import wad_lumps
-from rims import rims
 from hidden_rooms import settle
 from model_sprites import RENAME, RUBBLE, sprites
 from tank_view import TEXTURES as TANK_VIEW, pictures as tank_view
@@ -28,14 +27,14 @@ SWAP = {("MAP16", 848, 5024): ENEMY_TANK, ("MAP20", 2952, -11760): ENEMY_TANK, (
 # ... and on these there was nothing: level, x, y, angle, what
 ADD = [("MAP12", -2900, -1080, 180, BIKE), ("MAP15", -7050, -6000, 90, TANK), ("MAP15", -7182, -6002, 90, BIKE),
        ("MAP16", -7780, 4700, 90, BIKE), ("MAP21", -150, -2050, 90, MECH)]
-CANYONS = {"MAP12", "MAP15"}                # their cliffs get rims (rims.py)
 # The army on the last level: 80 marines who looked for somebody to shoot every tic, with bullets that felt their way in
 # steps of 2 units, 100 a tic. Half of the crowd at the start stays, thinks every other tic, and shoots thicker bullets.
 ARMY = {4304, 4105, 4106, 4107}
 CHEAPER = {"map21marinetracer": [(r"(?i)radius\s+2\b", "radius 8"), (r"(?i)speed\s+200\b", "speed 120")],
            "map21marines": [(r"([A-D])\1\1\1([A-D])\2\2\2 1 A_Chase", r"\1\1\2\2 2 A_Chase"), (r"(?i)speed\s+4\b", "speed 8")]}
-# Lights only OpenGL shows, and other things that do nothing here
-DROP = {9800, 9801, 9802, 9803, 9804, 9810, 9811, 9812, 9813, 9814, 9820, 9821, 9822, 9830, 9831, 9832, 21011, 32000}
+# Lights only OpenGL shows, and other things that do nothing here. 9077 and 9078 showed a second storey of mountains over
+# the canyon of MAP12, which is smaller than the road: further on you saw it from outside, cut off in the middle of the sky.
+DROP = {9077, 9078, 9800, 9801, 9802, 9803, 9804, 9810, 9811, 9812, 9813, 9814, 9820, 9821, 9822, 9830, 9831, 9832, 21011, 32000}
 # Subtitles for the 640x400 scripts: which of our scenes a class starts instead
 SCENES = {"edaytxt01": 1, "edaytxt02": 2, "edaytxt03": 3, "edaytxt04": 4, "edaytxt05": 5}
 # Pictures and sounds that our own code uses (mod/VEHICLES)
@@ -66,7 +65,7 @@ while i < len(lumps):
     name = lumps[i][0]; i += 1; parts = []
     while i < len(lumps) and lumps[i][0] in PARTS: parts.append(lumps[i]); i += 1
     levels[name] = parts
-numbers, textures, scripts, maps, tops = collections.Counter(), set(), "", [], []
+numbers, textures, scripts, maps = collections.Counter(), set(), "", []
 fix = lambda v: struct.pack("<i", round(v * 65536))
 # The place and time of a level, big letters over the health and ammunition: up. The radio, 640x400: off the screen.
 MOVES = [(struct.pack("<i", int(a * 65536)), fix(b)) for a, b in ((0.7, 0.13), (0.74, 0.19), (0.78, 0.25), (0.82, 0.31))] + [(fix(v), fix(2000)) for v in (340, 360, 370)]
@@ -75,7 +74,6 @@ for src, (dst, _) in LEVELS.items():
     if "VERTEXES" in parts:
         things, (moved, gone) = settle(parts); levels[src] = [(n, things if n == "THINGS" else d) for n, d in levels[src]]
         if moved or gone: print(f"{dst}: {moved} from hidden rooms stand on the level now, {gone} left out")
-        if src in CANYONS: tops += rims(dst, dict(levels[src]))
     for name, d in levels[src]:
         if name == "THINGS":
             keep = bytearray()
@@ -109,7 +107,6 @@ for src, (dst, _) in LEVELS.items():
 textures |= {x.upper() for x in re.findall(r'(?:TEXTURE_\w+|sky\w*)\s*,\s*"(\w+)"', scripts)}
 textures |= {x.upper() for x in re.findall(r'sky\d\s*=\s*"?(\w+)', text("mapinfo"))}
 body, dirs = bytearray(), b""
-maps.append(("BZRIMS", "\n".join(tops).encode() + b"\n"))
 for n, d in maps: dirs += struct.pack("<ii8s", 12 + len(body), len(d), n.encode()); body += d
 open(out_maps, "wb").write(b"PWAD" + struct.pack("<ii", len(maps), 12 + len(body)) + body + dirs)
 

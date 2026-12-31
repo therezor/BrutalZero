@@ -55,15 +55,19 @@ def render(parts):
                         if r[3] < 128: continue
                         near[i] = z; col[4 * i:4 * i + 4] = bytes([min(255, int(r[k] * light)) for k in range(3)] + [255])
     big = Image.frombytes("RGBA", (w2, h2), bytes(col)); solid = big.getchannel("A").resize((W, H), Image.BOX).point(lambda v: 255 if v >= 128 else 0)
-    small = big.convert("RGBa").resize((W, H), Image.BOX).convert("RGBA"); small.putalpha(solid); return small
+    small = big.convert("RGBa").resize((W, H), Image.BOX).convert("RGBA"); small.putalpha(solid)
+    return small, [max(near[(j * N + b) * w2 + i * N + a] for a in range(N) for b in range(N)) for j in range(H) for i in range(W)]
 
 FIRE = ((0.34, (255, 255, 235)), (0.52, (255, 244, 150)), (0.7, (255, 196, 64)), (0.86, (244, 124, 24)), (1, (170, 56, 12)))
-def fire(img, x, y, size, seed):
-    """A muzzle flash: white in the middle, ragged and dark red at its edge, three long tongues"""
+def fire(img, near, at, size, seed):
+    """A muzzle flash: white in the middle, ragged and dark red at its edge, three long tongues. What is nearer to you than
+    the muzzle, like the barrel, stays in front of it."""
+    x, y = spot(*at); depth = 1 / see(*at)[0]
     dice = random.Random(seed); px = img.load(); waves = [(k, dice.uniform(0, 6.28), dice.uniform(0.04, 0.11)) for k in (3, 5, 7, 11, 17)]
     tongues = [(math.radians(d), dice.uniform(0.5, 0.9)) for d in (90, 2, 178, 42, 138)]
     for j in range(max(0, int(y - 2 * size)), min(H, int(y + 2 * size))):
         for i in range(max(0, int(x - 2 * size)), min(W, int(x + 2 * size))):
+            if near[j * W + i] > depth: continue
             dx, dy = i + .5 - x, y - j - .5; a = math.atan2(dy, dx); far = 0.8 + sum(s * math.sin(k * a + p) for k, p, s in waves)
             for t, l in tongues: far += l * max(0, 1 - abs(math.remainder(a - t, math.tau)) / 0.22) ** 2
             r = math.hypot(dx, dy) / size / far + dice.uniform(-0.05, 0.05)
@@ -80,8 +84,8 @@ def pictures(read):
         if back not in done:
             long = lambda s: [[(27 + (p[0] - 27) * LONG - back,) + p[1:] for p in t] for t in s]
             done[back] = render([(long(s) if i in BARREL else s, steel) for i, s in enumerate(turret) if i not in AERIALS] + hull)
-        view = done[back].copy()
-        if shot: fire(view, *spot(27 + 37.2 * LONG - back, 1.1, 14), shot, name)
+        view, near = done[back][0].copy(), done[back][1]
+        if shot: fire(view, near, (27 + 37.2 * LONG - back, 1.1, 14), shot, name)
         if guns:
-            for k, y in enumerate((-9.1, -14)): fire(view, *spot(31, y, 25.6), guns - 2 * k, name + str(k))
+            for k, y in enumerate((-9.1, -14)): fire(view, near, (31, y, 25.6), guns - 2 * k, name + str(k))
         yield "tnkvp" + name.lower(), png(view.crop((0, TOP, W, H)), 0, 0)

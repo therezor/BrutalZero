@@ -143,9 +143,13 @@ The game draws one frame per game tic, 35 a second, when the Zero keeps up. What
 
 The horizon tilts when the view rolls (a motorcycle in a curve), which LZDoom's software renderer could not do.
 
-**No holes in the distance.** Where a level's land ends, the ground now goes on to the horizon; there was sky below it.
-And the cliffs around the two canyon levels end a little over the hills in front of them (`tools/rims.py`). They were 500
-units high, and from the road they stood in the sky like slabs, cut off upright by a nearer piece of sky.
+**No holes in the distance** (engine). The levels were made for OpenGL, and this renderer left pieces of far land and sky
+undrawn, where stripes of earlier pictures stayed:
+
+- Under one open sky no line counts as a closed wall any more. Low strips between two hills cut off all that lay behind.
+- What nothing has drawn by the end gets the sky, and a wall reaches down to the ground where the map lacks a piece of it.
+- Where a level's land ends, the ground goes on to the horizon.
+- The first level showed a second storey of mountains over its canyon, smaller than the road under it. It is left out.
 
 Two LZDoom faults are fixed as well: a crash when FluidSynth music has no sound font, and a five-second limit
 that could crash the game after the launcher had paused it.

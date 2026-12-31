@@ -810,7 +810,7 @@ index 892b3a7..d89954c 100644
  	// Add the sector of the (x,y) point to sector_list.
  
 diff --git a/src/p_setup.cpp b/src/p_setup.cpp
-index df03e61..f7a105d 100644
+index df03e61..b6a410b 100644
 --- a/src/p_setup.cpp
 +++ b/src/p_setup.cpp
 @@ -100,6 +100,7 @@
@@ -821,7 +821,7 @@ index df03e61..f7a105d 100644
  #include "md5.h"
  #include "compatibility.h"
  #include "po_man.h"
-@@ -134,6 +135,61 @@ extern AActor *P_SpawnMapThing (FMapThing *mthing, int position);
+@@ -134,6 +135,22 @@ extern AActor *P_SpawnMapThing (FMapThing *mthing, int position);
  
  extern void P_TranslateTeleportThings (void);
  
@@ -830,45 +830,6 @@ index df03e61..f7a105d 100644
 +double BZ_Now ();
 +void BZ_FindGround ();		// swrenderer/plane/r_visibleplane.cpp
 +
-+// [BZ] The lump BZRIMS gives outer walls under the sky a top of their own, lower than the sky's: level, both ends, and the
-+// height at each. Only their looks change. Kept as a plane over the line, which the renderer knows how to project.
-+static TArray<secplane_t> bz_rims;
-+static TArray<int> bz_rimof;	// by line: 0 for none, or its place in bz_rims + 1
-+const secplane_t *BZ_Rim (const line_t *line)
-+{
-+	const int i = bz_rimof.Size() ? bz_rimof[line->Index()] : 0;
-+	return i ? &bz_rims[i - 1] : nullptr;
-+}
-+static void BZ_LoadRims ()
-+{
-+	bz_rims.Clear();
-+	bz_rimof.Clear();
-+	const int lump = Wads.CheckNumForName ("BZRIMS");
-+	if (lump < 0) return;
-+	FMemLump data = Wads.ReadLump (lump);
-+	const FString text = data.GetString();
-+	TMap<uint64_t, int> at;
-+	auto key = [](int x1, int y1, int x2, int y2) { return uint64_t(uint16_t(x1)) << 48 | uint64_t(uint16_t(y1)) << 32 | uint64_t(uint16_t(x2)) << 16 | uint16_t(y2); };
-+	const size_t namelen = level.MapName.Len();
-+	for (const char *p = text; p && *p; p = strchr (p, '\n'), p = p ? p + 1 : p)
-+	{
-+		int x1, y1, x2, y2, z1, z2;
-+		if (strncmp (p, level.MapName, namelen) || p[namelen] != ' ' || sscanf (p + namelen, "%d %d %d %d %d %d", &x1, &y1, &x2, &y2, &z1, &z2) != 6) continue;
-+		const DVector2 a(x1, y1), d(x2 - x1, y2 - y1);
-+		const DVector2 g = d * ((z2 - z1) / MAX(d.LengthSquared(), 1.));
-+		secplane_t plane;
-+		plane.set (g.X, g.Y, -1., z1 - (g | a));
-+		bz_rims.Push (plane);
-+		at[key (x1, y1, x2, y2)] = bz_rims.Size();
-+	}
-+	if (bz_rims.Size() == 0) return;
-+	bz_rimof.Resize (level.lines.Size());
-+	for (auto &line : level.lines)
-+	{
-+		int *i = line.backsector ? nullptr : at.CheckKey (key (int(line.v1->fX()), int(line.v1->fY()), int(line.v2->fX()), int(line.v2->fY())));
-+		bz_rimof[line.Index()] = i ? *i : 0;
-+	}
-+}
 +static void BZ_Mark (const char *done)
 +{
 +	static const bool log = getenv ("BZLOADLOG") != nullptr;
@@ -883,7 +844,7 @@ index df03e61..f7a105d 100644
  void P_ParseTextMap(MapData *map, FMissingTextureTracker &);
  
  extern int numinterpolations;
-@@ -3244,6 +3300,7 @@ void P_FreeLevelData ()
+@@ -3244,6 +3261,7 @@ void P_FreeLevelData ()
  
  void P_SetupLevel(const char *lumpname, int position, bool newGame)
  {
@@ -891,7 +852,7 @@ index df03e61..f7a105d 100644
  	cycle_t times[20];
  #if 0
  	FMapThing *buildthings;
-@@ -3472,6 +3529,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+@@ -3472,6 +3490,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
  	}
  	bool reloop = false;
  
@@ -899,7 +860,7 @@ index df03e61..f7a105d 100644
  	if (!ForceNodeBuild)
  	{
  		// Check for compressed nodes first, then uncompressed nodes
-@@ -3567,6 +3625,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+@@ -3567,6 +3586,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
  	uint64_t startTime = 0, endTime = 0;
  
  	bool BuildGLNodes;
@@ -907,7 +868,7 @@ index df03e61..f7a105d 100644
  	if (ForceNodeBuild)
  	{
  		BuildGLNodes = RequireGLNodes || multiplayer || demoplayback || demorecording || genglnodes;
-@@ -3638,10 +3697,12 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+@@ -3638,10 +3658,12 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
  	level.headgamenode = level.gamenodes.Size() > 0 ? &level.gamenodes[level.gamenodes.Size() - 1] : level.nodes.Size() ? &level.nodes[level.nodes.Size() - 1] : nullptr;
  
  	times[10].Clock();
@@ -920,7 +881,7 @@ index df03e61..f7a105d 100644
  	P_LoadReject(map, buildmap);
  	times[11].Unclock();
  
-@@ -3650,6 +3711,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+@@ -3650,6 +3672,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
  	times[12].Unclock();
  
  	times[13].Clock();
@@ -928,7 +889,7 @@ index df03e61..f7a105d 100644
  	P_FloodZones();
  	times[13].Unclock();
  
-@@ -3675,6 +3737,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+@@ -3675,6 +3698,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
  		P_Spawn3DFloors();
  
  		times[14].Clock();
@@ -936,7 +897,7 @@ index df03e61..f7a105d 100644
  		P_SpawnThings(position);
  
  		for (i = 0; i < MAXPLAYERS; ++i)
-@@ -3736,6 +3799,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+@@ -3736,6 +3760,7 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
  
  	times[16].Clock();
  	if (reloop) P_LoopSidedefs(false);
@@ -944,7 +905,7 @@ index df03e61..f7a105d 100644
  	PO_Init();				// Initialize the polyobjs
  	if (!level.IsReentering())
  		P_FinalizePortals();	// finalize line portals after polyobjects have been initialized. This info is needed for properly flagging them.
-@@ -3822,8 +3886,15 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
+@@ -3822,8 +3847,14 @@ void P_SetupLevel(const char *lumpname, int position, bool newGame)
  	// preload graphics and sounds
  	if (precache)
  	{
@@ -952,7 +913,6 @@ index df03e61..f7a105d 100644
 +	BZ_LevelStep (0.9f, 0.5f);
  		P_PrecacheLevel();
 +	BZ_FindGround ();
-+	BZ_LoadRims ();
 +	BZ_Mark ("textures");
 +	BZ_LevelStep (0.9f, 1.f);
  		S_PrecacheLevel();
@@ -1656,30 +1616,94 @@ index 5e8e2cf..3b01cfa 100644
  
  	// Clean up
 diff --git a/src/swrenderer/line/r_line.cpp b/src/swrenderer/line/r_line.cpp
-index 10c63ed..4d3cf6b 100644
+index 10c63ed..6b96bdf 100644
 --- a/src/swrenderer/line/r_line.cpp
 +++ b/src/swrenderer/line/r_line.cpp
-@@ -64,6 +64,8 @@ CVAR(Bool, r_fogboundary, true, 0)
- CVAR(Bool, r_drawmirrors, true, 0)
- EXTERN_CVAR(Bool, r_fullbrightignoresectorcolor);
+@@ -232,6 +232,14 @@ namespace swrenderer
+ 		return true;
+ 	}
  
-+const secplane_t *BZ_Rim(const line_t *line);
++	// [BZ] Under one open sky nothing is closed, however low the sky hangs over a strip between two hills. OpenGL has it like
++	// this, and levels made for it have such strips everywhere: here they cut off whatever stood behind them.
++	bool SWRenderLine::IsOpenSky() const
++	{
++		return mBackSector && m3DFloor.type == Fake3DOpaque::Normal &&
++			mFrontSector->GetTexture(sector_t::ceiling) == skyflatnum && mBackSector->GetTexture(sector_t::ceiling) == skyflatnum;
++	}
 +
- namespace swrenderer
- {
- 	SWRenderLine::SWRenderLine(RenderThread *thread)
-@@ -729,7 +731,8 @@ namespace swrenderer
- 		}
- 		else
- 		{
--			mCeilingClipped = walltop.Project(Thread->Viewport.get(), mFrontSector->ceilingplane, &WallC, mLineSegment, renderportal->MirrorFlags & RF_XFLIP);
-+			const secplane_t *rim = mBackSector ? nullptr : BZ_Rim(mLineSegment->linedef);		// [BZ] p_setup.cpp
-+			mCeilingClipped = walltop.Project(Thread->Viewport.get(), rim ? *rim : mFrontSector->ceilingplane, &WallC, mLineSegment, renderportal->MirrorFlags & RF_XFLIP);
- 			mFloorClipped = wallbottom.Project(Thread->Viewport.get(), mFrontSector->floorplane, &WallC, mLineSegment, renderportal->MirrorFlags & RF_XFLIP);
- 		}
+ 	bool SWRenderLine::IsSolid() const
+ 	{
+ 		// One sided
+@@ -240,6 +248,8 @@ namespace swrenderer
+ 		// Portal
+ 		if (mLineSegment->linedef->isVisualPortal() && mLineSegment->sidedef == mLineSegment->linedef->sidedef[0]) return true;
  
++		if (IsOpenSky()) return false;
++
+ 		// Closed door
+ 		if (mBackCeilingZ1 <= mFrontFloorZ1 && mBackCeilingZ2 <= mFrontFloorZ2) return true;
+ 		if (mBackFloorZ1 >= mFrontCeilingZ1 && mBackFloorZ2 >= mFrontCeilingZ2) return true;
+@@ -386,13 +396,14 @@ namespace swrenderer
+ 			// killough 4/7/98: make doorclosed external variable
+ 
+ 			{
+-				if (mDoorClosed || (mBackCeilingZ1 <= mFrontFloorZ1 && mBackCeilingZ2 <= mFrontFloorZ2))
++				const bool opensky = IsOpenSky();
++				if (mDoorClosed || (!opensky && mBackCeilingZ1 <= mFrontFloorZ1 && mBackCeilingZ2 <= mFrontFloorZ2))
+ 				{
+ 					draw_segment->sprbottomclip = Thread->FrameMemory->AllocMemory<short>(stop - start);
+ 					memset(draw_segment->sprbottomclip, -1, (stop - start) * sizeof(short));
+ 					draw_segment->silhouette |= SIL_BOTTOM;
+ 				}
+-				if (mDoorClosed || (mBackFloorZ1 >= mFrontCeilingZ1 && mBackFloorZ2 >= mFrontCeilingZ2))
++				if (mDoorClosed || (!opensky && mBackFloorZ1 >= mFrontCeilingZ1 && mBackFloorZ2 >= mFrontCeilingZ2))
+ 				{						// killough 1/17/98, 2/8/98
+ 					draw_segment->sprtopclip = Thread->FrameMemory->AllocMemory<short>(stop - start);
+ 					fillshort(draw_segment->sprtopclip, stop - start, viewheight);
+@@ -648,6 +659,7 @@ namespace swrenderer
+ 		else // two-sided line
+ 		{
+ 			if (linedef->isVisualPortal()) return true;
++			if (IsOpenSky()) return false;
+ 
+ 			// closed door
+ 			if (mBackCeilingZ1 <= mFrontFloorZ1 && mBackCeilingZ2 <= mFrontFloorZ2) return true;
+@@ -872,6 +884,7 @@ namespace swrenderer
+ 		if (linedef->special == Line_Horizon) return;
+ 			
+ 		mMiddlePart.Texture = TexMan(sidedef->GetTexture(side_t::mid), true);
++		if (mMiddlePart.Texture->UseType == ETextureType::Null) { mMiddlePart.Texture = nullptr; return; }	// [BZ] nothing to draw: FillUndrawn does
+ 		mMiddlePart.TextureOffsetU = FLOAT2FIXED(sidedef->GetTextureXOffset(side_t::mid));
+ 		double rowoffset = sidedef->GetTextureYOffset(side_t::mid);
+ 		mMiddlePart.TextureScaleU = sidedef->GetTextureXScale(side_t::mid);
+@@ -991,8 +1004,13 @@ namespace swrenderer
+ 		// clip wall to the floor and ceiling
+ 		auto ceilingclip = Thread->OpaquePass->ceilingclip;
+ 		auto floorclip = Thread->OpaquePass->floorclip;
++		// [BZ] Seen from under its floor (or over its ceiling) a wall goes down (or up) to what is drawn already. Where a map
++		// lacks a piece of wall there was a gap between the two, and earlier pictures stayed in it.
++		const bool nofloor = !mFloorPlane && m3DFloor.type == Fake3DOpaque::Normal, noceiling = !mCeilingPlane && m3DFloor.type == Fake3DOpaque::Normal;
+ 		for (int x = x1; x < x2; ++x)
+ 		{
++			if (nofloor && wallbottom.ScreenY[x] < floorclip[x]) wallbottom.ScreenY[x] = floorclip[x];
++			if (noceiling && walltop.ScreenY[x] > ceilingclip[x]) walltop.ScreenY[x] = ceilingclip[x];
+ 			if (walltop.ScreenY[x] < ceilingclip[x])
+ 			{
+ 				walltop.ScreenY[x] = ceilingclip[x];
+diff --git a/src/swrenderer/line/r_line.h b/src/swrenderer/line/r_line.h
+index a76f4dc..7d0f786 100644
+--- a/src/swrenderer/line/r_line.h
++++ b/src/swrenderer/line/r_line.h
+@@ -97,6 +97,7 @@ namespace swrenderer
+ 		bool IsInvisibleLine() const;
+ 		bool IsDoorClosed() const;
+ 		bool IsSolid() const;
++		bool IsOpenSky() const;
+ 
+ 		bool ShouldMarkFloor() const;
+ 		bool ShouldMarkCeiling() const;
 diff --git a/src/swrenderer/plane/r_visibleplane.cpp b/src/swrenderer/plane/r_visibleplane.cpp
-index 329829f..8c5b3ba 100644
+index 329829f..fe463a9 100644
 --- a/src/swrenderer/plane/r_visibleplane.cpp
 +++ b/src/swrenderer/plane/r_visibleplane.cpp
 @@ -22,6 +22,7 @@
@@ -1698,7 +1722,7 @@ index 329829f..8c5b3ba 100644
  #include "a_dynlight.h"
  #include "swrenderer/r_memory.h"
  #include "swrenderer/r_renderthread.h"
-@@ -51,6 +53,47 @@
+@@ -51,6 +53,48 @@
  
  CVAR(Bool, tilt, false, 0);
  
@@ -1706,6 +1730,7 @@ index 329829f..8c5b3ba 100644
 +// a hole in the world. Now the ground goes on to the horizon. It is the level's most common outdoor floor.
 +CVAR(Bool, r_ground, true, CVAR_ARCHIVE)
 +static const sector_t *bz_ground;
++const sector_t *BZ_Land() { return bz_ground; }
 +
 +void BZ_FindGround()			// at the start of a level
 +{
@@ -1746,7 +1771,7 @@ index 329829f..8c5b3ba 100644
  namespace swrenderer
  {
  	VisiblePlane::VisiblePlane(RenderThread *thread)
-@@ -101,6 +144,39 @@ namespace swrenderer
+@@ -101,6 +145,39 @@ namespace swrenderer
  		}
  	}
  
@@ -1786,7 +1811,7 @@ index 329829f..8c5b3ba 100644
  	void VisiblePlane::Render(RenderThread *thread, fixed_t alpha, bool additive, bool masked)
  	{
  		if (left >= right)
-@@ -108,6 +184,7 @@ namespace swrenderer
+@@ -108,6 +185,7 @@ namespace swrenderer
  
  		if (picnum == skyflatnum) // sky flat
  		{
@@ -1896,7 +1921,7 @@ index 0a2dded..c809c1c 100644
  
  void FSoftwareRenderer::RemapVoxels()
 diff --git a/src/swrenderer/scene/r_opaque_pass.cpp b/src/swrenderer/scene/r_opaque_pass.cpp
-index 12e1ab2..dd6620a 100644
+index 12e1ab2..94774b0 100644
 --- a/src/swrenderer/scene/r_opaque_pass.cpp
 +++ b/src/swrenderer/scene/r_opaque_pass.cpp
 @@ -1,3 +1,4 @@
@@ -1904,16 +1929,44 @@ index 12e1ab2..dd6620a 100644
  //-----------------------------------------------------------------------------
  //
  // Copyright 1993-1996 id Software
-@@ -122,6 +123,8 @@ CUSTOM_CVAR(Float, r_model_distance_cull, 1024, 0/*CVAR_ARCHIVE | CVAR_GLOBALCON
+@@ -122,6 +123,9 @@ CUSTOM_CVAR(Float, r_model_distance_cull, 1024, 0/*CVAR_ARCHIVE | CVAR_GLOBALCON
  	}
  }
  
 +extern float r_fxscale;	// BrutalZero: how much of the effects there is time for (d_main.cpp)
++const sector_t *BZ_Land();	// plane/r_visibleplane.cpp
 +
  namespace swrenderer
  {
  	RenderOpaquePass::RenderOpaquePass(RenderThread *thread) : renderline(thread)
-@@ -900,8 +903,16 @@ namespace swrenderer
+@@ -841,6 +845,26 @@ namespace swrenderer
+ 			WallCycles.Unclock();
+ 	}
+ 
++	// [BZ] What no wall, floor or ceiling has claimed by now was never drawn at all, and earlier pictures stayed in there.
++	// It gets the sky, from the level's most common piece of open land.
++	void RenderOpaquePass::FillUndrawn(int x1, int x2)
++	{
++		const sector_t *land = BZ_Land();
++		if (land == nullptr) return;
++		VisiblePlane *plane = nullptr;
++		for (int x = x1; x < x2; x++)
++		{
++			if (ceilingclip[x] >= floorclip[x]) continue;
++			int stop = x + 1;
++			while (stop < x2 && ceilingclip[stop] < floorclip[stop]) stop++;
++			if (plane == nullptr)
++				plane = Thread->PlaneList->FindPlane(land->ceilingplane, skyflatnum, 0, 1., false, land->planes[sector_t::ceiling].xform, 0,
++					const_cast<sector_t *>(land)->ValidatePortal(sector_t::ceiling), GetColorTable(land->Colormap), Fake3DOpaque::Normal, 0);
++			plane = Thread->PlaneList->GetRange(plane, x, stop);
++			for (; x < stop; x++) { plane->top[x] = ceilingclip[x]; plane->bottom[x] = floorclip[x]; }
++		}
++	}
++
+ 	//
+ 	// RenderBSPNode
+ 	// Renders all subsectors below a given node, traversing subtree recursively.
+@@ -900,8 +924,16 @@ namespace swrenderer
  		for (auto p = sec->touching_renderthings; p != nullptr; p = p->m_snext)
  		{
  			auto thing = p->m_thing;
@@ -1932,7 +1985,7 @@ index 12e1ab2..dd6620a 100644
  			//if (thing->validcount == validcount) continue;
  			//thing->validcount = validcount;
  
-@@ -941,7 +952,7 @@ namespace swrenderer
+@@ -941,7 +973,7 @@ namespace swrenderer
  				ThingSprite sprite;
  				int spritenum = thing->sprite;
  				bool isPicnumOverride = thing->picnum.isValid();
@@ -1941,7 +1994,7 @@ index 12e1ab2..dd6620a 100644
  				if (r_modelscene && r_models_carmack && modelframe && (thing->Pos() - Thread->Viewport->viewpoint.Pos).LengthSquared() < model_distance_cull)
  				{
  					DVector3 pos = thing->InterpolatedPosition(Thread->Viewport->viewpoint.TicFrac);
-@@ -1096,7 +1107,11 @@ namespace swrenderer
+@@ -1096,7 +1128,11 @@ namespace swrenderer
  			else
  			{
  				auto &viewpoint = Thread->Viewport->viewpoint;
@@ -1954,8 +2007,32 @@ index 12e1ab2..dd6620a 100644
  				bool flipX;
  
  				FTextureID tex = sprdef->GetSpriteFrame(thing->frame, -1, sprangle, &flipX, !!(thing->renderflags & RF_SPRITEFLIP));
+diff --git a/src/swrenderer/scene/r_opaque_pass.h b/src/swrenderer/scene/r_opaque_pass.h
+index 92cb352..a95a7ce 100644
+--- a/src/swrenderer/scene/r_opaque_pass.h
++++ b/src/swrenderer/scene/r_opaque_pass.h
+@@ -65,6 +65,7 @@ namespace swrenderer
+ 
+ 		void ClearClip();
+ 		void RenderScene();
++		void FillUndrawn(int x1, int x2);
+ 
+ 		void ResetFakingUnderwater() { r_fakingunderwater = false; }
+ 		sector_t *FakeFlat(sector_t *sec, sector_t *tempsec, int *floorlightlevel, int *ceilinglightlevel, seg_t *backline, int backx1, int backx2, double frontcz1, double frontcz2);
+diff --git a/src/swrenderer/scene/r_portal.cpp b/src/swrenderer/scene/r_portal.cpp
+index 2abc7e2..77a7634 100644
+--- a/src/swrenderer/scene/r_portal.cpp
++++ b/src/swrenderer/scene/r_portal.cpp
+@@ -223,6 +223,7 @@ namespace swrenderer
+ 			drawseglist->Push(draw_segment);
+ 
+ 			Thread->OpaquePass->RenderScene();
++			Thread->OpaquePass->FillUndrawn(pl->left, pl->right);
+ 			Thread->Clip3D->ResetClip(); // reset clips (floor/ceiling)
+ 			planes->Render();
+ 
 diff --git a/src/swrenderer/scene/r_scene.cpp b/src/swrenderer/scene/r_scene.cpp
-index 74d00c1..91d2d31 100644
+index 74d00c1..52a125f 100644
 --- a/src/swrenderer/scene/r_scene.cpp
 +++ b/src/swrenderer/scene/r_scene.cpp
 @@ -67,7 +67,7 @@ EXTERN_CVAR(Bool, r_shadercolormaps)
@@ -2034,6 +2111,14 @@ index 74d00c1..91d2d31 100644
  		thread->FrameMemory->Clear();
  		thread->Clip3D->Cleanup();
  		thread->Clip3D->ResetClip(); // reset clips (floor/ceiling)
+@@ -294,6 +315,7 @@ namespace swrenderer
+ 			thread->ClipSegments->Clip(thread->X2, viewwidth, true, &visitor);
+ 
+ 		thread->OpaquePass->RenderScene();
++		thread->OpaquePass->FillUndrawn(thread->X1, thread->X2);
+ 		thread->Clip3D->ResetClip(); // reset clips (floor/ceiling)
+ 
+ 		if (viewactive)
 diff --git a/src/swrenderer/things/r_sprite.cpp b/src/swrenderer/things/r_sprite.cpp
 index 396e853..abd2088 100644
 --- a/src/swrenderer/things/r_sprite.cpp

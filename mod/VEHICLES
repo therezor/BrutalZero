@@ -200,7 +200,7 @@ class BZ_Ride : Inventory
 	class<BZ_Vehicle> kind;
 	class<Weapon> mine;         // the gun you had in your hands
 	int hull, full, since;
-	double eye, high, size, bob;
+	double eye, size, bob;
 	bool held;                  // E is still down
 	bool rolling;               // the wheels below are set up (not yet in a game saved with 0.4.0)
 
@@ -210,7 +210,7 @@ class BZ_Ride : Inventory
 	double lean, dip, kick;     // degrees: to the left; the nose, down; what the gun does to it
 	double revs, stride;        // the engine, 0 to 1; the walker's legs, a step is 180
 	int gear, steps;
-	bool aloft, wet;
+	bool aloft, wet, leapt;
 	Default { Inventory.MaxAmount 1; +INVENTORY.UNTOSSABLE; +INVENTORY.UNDROPPABLE; }
 
 	void Start(BZ_Vehicle from)
@@ -222,12 +222,10 @@ class BZ_Ride : Inventory
 		since = level.time;
 		if (me.player.ReadyWeapon) mine = me.player.ReadyWeapon.GetClass();
 		eye = me.ViewHeight;
-		high = me.JumpZ;
 		size = me.radius;
 		me.SetOrigin((from.pos.xy, me.pos.z), true);
 		me.angle = from.angle;
 		me.ViewHeight = from.eye;
-		me.JumpZ = from is "BZ_Mech" ? 11 : 0;                                             // not so high that it gets on top of the cliffs
 		me.A_SetSize(from.wide, -1, false);
 		if (!me.TestMobjLocation()) me.A_SetSize(size, -1, false);                      // no room for all of it
 		me.GiveInventoryType(from.gun);
@@ -251,7 +249,6 @@ class BZ_Ride : Inventory
 		let was = GetDefaultByType(kind);
 		me.ViewHeight = eye;
 		me.player.viewheight = min(me.player.viewheight, eye);
-		me.JumpZ = high;
 		if (rolling) me.ViewBob = bob;
 		me.A_SetRoll(0);
 		me.A_SetPitch(0);
@@ -306,6 +303,7 @@ class BZ_Ride : Inventory
 		bool press = p.cmd.buttons & BT_USE;
 		if (press && !held && level.time > since + 20 && !AtSwitch(owner)) { Leave(1); return; }
 		held = press;
+		p.jumpTics = 2;                                                                 // M is ours in here: no jump and no grunt of your own
 
 		Weapon gun = Weapon(me.FindInventory(was.gun));
 		if (gun && p.PendingWeapon != WP_NOCHANGE && p.PendingWeapon != gun) p.PendingWeapon = gun;
@@ -434,6 +432,15 @@ class BZ_Ride : Inventory
 	{
 		double v = me.vel.xy.Length();
 		bool ground = me.pos.z <= me.floorz + 1 || me.bOnMobj;
+		bool jump = me.player.cmd.buttons & BT_JUMP;
+		if (jump && !leapt && ground && !aloft)
+		{
+			me.vel.z += 11;                                                             // not so high that it gets on top of the cliffs
+			me.bOnMobj = false;
+			me.A_PlaySound("MECHJUMP", CHAN_6);
+			ground = false;
+		}
+		leapt = jump;
 		if (ground && v > 1.5)
 		{
 			stride += min(v, 14) * 0.85;
@@ -450,7 +457,6 @@ class BZ_Ride : Inventory
 		if (ground) me.player.viewheight += (me.ViewHeight - me.player.viewheight) * 0.5;
 		me.A_SetRoll(-lean);
 		me.A_SetPitch(clamp(-kick, -6., 6.));
-		if (!ground && !aloft && me.vel.z > 4) me.A_PlaySound("MECHJUMP", CHAN_6);
 		if (ground && aloft && me.player.deltaviewheight < -1)
 		{
 			me.A_PlaySound(was.engine, CHAN_7);
