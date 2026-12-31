@@ -89,8 +89,8 @@ older old2 M=+jump S=menu_save L=menu_load && older old3 M=+altattack N=+reload 
 su t-map12 -c "echo 'wait 5; soundlist; quit' > ~/s.cfg; SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +map map12 +exec ~/s.cfg" > /tmp/sounds.log 2>&1
 cat > /tmp/sounds.pl <<'P'
 my %s; open L, '/tmp/sounds.log'; while (<L>) { s/\x1c.//g; $s{lc $1} = $2 if /^\s*\d+\. (\S+) (.*\S)/ }
-my @w; for my $p (qw(story brutalzero)) { for (`unzip -p /usr/share/brutalzero/$p.pk3 'sndinfo*' 'SNDINFO*' 2>/dev/null`) { push @w, $1 if /^\s*(?:\$random\s+)?([\w\/.-]+)\s/ } }
-for (`unzip -p /usr/share/brutalzero/brutalzero.pk3 VEHICLES STORY`) { if (/PlaySound\(([^;]*)/) { my $x = $1; push @w, $1 while $x =~ /"([\w\/]+)"/g } push @w, $1 while /(?:Sound|Engine|Starting) "([\w\/]+)"/g }
+my @w; for my $p (qw(story brutalzero)) { for (`unzip -p /usr/share/brutalzero/$p.pk3 'sndinfo*' 'SNDINFO*' 2>/dev/null`) { push @w, $1 if /^\s*(?:\$random\s+)?(\w[\w\/.-]*)\s/ } }
+for (`unzip -p /usr/share/brutalzero/brutalzero.pk3 VEHICLES STORY`) { if (/PlaySound\(([^;]*)/) { my $x = $1; push @w, $1 while $x =~ /"([\w\/]+)"/g } push @w, $1 while /(?:Sound|Engine|Starting|Leaving) "([\w\/]+)"/g }
 my %seen; @w = grep { !$seen{lc $_}++ } @w; my @bad = grep { !defined $s{lc $_} || $s{lc $_} =~ /not present/ } @w; print scalar(@w), " @bad\n"; exit(@bad || @w < 100);
 P
 apt-get install -y -qq --no-install-recommends unzip > /dev/null 2>&1; heard=$(perl /tmp/sounds.pl) && ok "$heard sounds, none missing" || no "sounds without a file: $heard"

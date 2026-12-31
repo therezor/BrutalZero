@@ -12,7 +12,7 @@ class BZ_Vehicle : Actor
 	double pace, eye, wide;     // speed against walking (0: it has wheels or tracks), height of your eyes, half its width
 	double topspeed, power, brakes, coast;       // map units a tic; what it gains and loses in a tic; what is left without gas
 	int ram;                    // damage to what it runs into
-	sound engine, starting;
+	sound engine, starting, leaving;
 	class<Actor> top;        // the turret, a picture of its own
 	Actor turret;
 	property Title: title;
@@ -24,6 +24,7 @@ class BZ_Vehicle : Actor
 	property Ram: ram;
 	property Engine: engine;
 	property Starting: starting;
+	property Leaving: leaving;
 	property Top: top;
 	property TopSpeed: topspeed;
 	property Power: power;
@@ -98,7 +99,6 @@ class BZ_Vehicle : Actor
 		Actor wreck = Spawn("BZ_Wreck", (at.pos.xy, at.floorz), ALLOW_REPLACE);
 		for (int i = 0; i < 3; i++) Spawn("SpawnedExplosion", at.pos + (frandom[BZRide](-24, 24), frandom[BZRide](-24, 24), 20 + i * 18), ALLOW_REPLACE);
 		wreck.A_PlaySound("explosions/explode", CHAN_BODY);
-		wreck.A_PlaySound("CARSTE", CHAN_ITEM);
 		wreck.A_Explode(120, 160, 0);
 		wreck.A_Quake(4, 16, 0, 900);
 	}
@@ -142,6 +142,7 @@ class BZ_Tank : BZ_Vehicle
 		BZ_Vehicle.Ram 600;
 		BZ_Vehicle.Engine "TNKENGS";
 		BZ_Vehicle.Starting "TNKENGS";
+		BZ_Vehicle.Leaving "bz/hatch";
 		BZ_Vehicle.Top "BZ_TankTop";
 	}
 	States { Spawn: TNK1 B -1; Stop; }
@@ -159,11 +160,12 @@ class BZ_Mech : BZ_Vehicle
 		BZ_Vehicle.Gun "BZ_MechGun";
 		BZ_Vehicle.Hull 700;
 		BZ_Vehicle.Pace 0.9;
-		BZ_Vehicle.Eye 88;
+		BZ_Vehicle.Eye 56;           // as high as a soldier's head: from further up you look over those in front of you
 		BZ_Vehicle.Wide 26;
 		BZ_Vehicle.Ram 400;
 		BZ_Vehicle.Engine "MECHWLK";
 		BZ_Vehicle.Starting "INFRARED";
+		BZ_Vehicle.Leaving "bz/cockpit";
 	}
 	States { Spawn: MECH A -1; Stop; }
 }
@@ -187,6 +189,7 @@ class BZ_Bike : BZ_Vehicle
 		BZ_Vehicle.Ram 250;
 		BZ_Vehicle.Engine "BIKE1";
 		BZ_Vehicle.Starting "BIKESTRT";
+		BZ_Vehicle.Leaving "bz/stand";
 	}
 	States { Spawn: BIKP A -1; Stop; }
 }
@@ -270,7 +273,7 @@ class BZ_Ride : Inventory
 			left.hull = hull;
 			left.angle = me.angle;
 			left.bThruActors = true;
-			me.A_PlaySound("CARSTE", CHAN_ITEM);
+			me.A_PlaySound(was.leaving, CHAN_ITEM);
 		}
 		if (how == 2) BZ_Vehicle.Burst(me);
 		Destroy();
@@ -333,7 +336,7 @@ class BZ_Ride : Inventory
 		{
 			if (tried > 9 && got < tried * 0.6)
 			{
-				me.A_PlaySound(tried > 16 ? "CARCRASH" : "CARSTE", CHAN_BODY);
+				me.A_PlaySound(tried > 16 ? "CARCRASH" : "bz/bump", CHAN_BODY);
 				me.A_QuakeEx(2, 2, 1, int(tried / 2), 0, 64);
 				if (bike) hull -= int(tried * 0.8);
 				kick = -tried * 0.3;
@@ -389,7 +392,7 @@ class BZ_Ride : Inventory
 		me.A_SetRoll(-lean);
 		if (gun) gun.FOVScale = -1 - (bike ? 0.16 : 0.05) * max(go, 0) / was.topspeed;       // the world rushes by; minus: turning stays the same
 
-		if (ground && aloft && me.player.deltaviewheight < -1) { me.A_PlaySound(bike ? "BIKESK" : "CARSTE", CHAN_BODY); me.A_QuakeEx(1, 1, 2, 6, 0, 64); }
+		if (ground && aloft && me.player.deltaviewheight < -1) { me.A_PlaySound(bike ? "BIKESK" : "bz/bump", CHAN_BODY); me.A_QuakeEx(1, 1, 2, 6, 0, 64); }
 		aloft = !ground;
 		Engine(me, was, bike, ground, gas, slide);
 	}
@@ -443,7 +446,7 @@ class BZ_Ride : Inventory
 		}
 		double sway = ground ? min(v / 8, 1) : 0;
 		lean += (sin(stride) * 1.8 * sway - lean) * 0.4;
-		me.ViewHeight = was.eye - 7 * sway * abs(cos(stride));                          // lowest when a foot comes down
+		me.ViewHeight = was.eye - 5 * sway * abs(cos(stride));                          // lowest when a foot comes down
 		if (ground) me.player.viewheight += (me.ViewHeight - me.player.viewheight) * 0.5;
 		me.A_SetRoll(-lean);
 		me.A_SetPitch(clamp(-kick, -6., 6.));
@@ -554,28 +557,28 @@ class BZ_MechGun : BZ_RideGun
 	States
 	{
 	Ready:
-		MEKH A 1 A_WeaponReady(WRF_NOSWITCH);
+		WLKV A 1 A_WeaponReady(WRF_NOSWITCH);
 		Loop;
 	Select:
-		MEKH A 1 A_Raise(24);
+		WLKV A 1 A_Raise(24);
 		Loop;
 	Deselect:
 		TNT1 A 0 A_Lower(200);
 		Loop;
 	Fire:
-		MEKH B 1 Bright { A_PlaySound("pb/mg42fir1", CHAN_WEAPON); BZ_Bullets(2.5, 14, 26); }
-		MEKH A 1;
-		MEKH B 1 Bright { A_PlaySound("pb/mg42fir1", CHAN_WEAPON); BZ_Bullets(2.5, 14, -26); }
-		MEKH A 1;
+		WLKV B 1 Bright { A_PlaySound("pb/mg42fir1", CHAN_WEAPON); BZ_Bullets(2.5, 14, 26); }
+		WLKV A 1;
+		WLKV B 1 Bright { A_PlaySound("pb/mg42fir1", CHAN_WEAPON); BZ_Bullets(2.5, 14, -26); }
+		WLKV A 1;
 		TNT1 A 0 A_ReFire;
 		Goto Ready;
 	AltFire:
 		TNT1 A 0 BZ_IfLoaded("Ready");
 		TNT1 A 0 { invoker.loaded = level.time + 50; }
-		MEKH C 4 Bright { A_PlaySound("MISLFIRE", CHAN_BODY); BZ_Shell("BdRocket", -30, 16); BZ_Kick(1.5, 0); }
-		MEKH D 4 Bright { BZ_Shell("BdRocket", 30, 16); BZ_Kick(1.5, 0); }
-		MEKH C 4 Bright { A_PlaySound("MISLFIRE", CHAN_BODY); BZ_Shell("BdRocket", -30, 16); BZ_Kick(1.5, 0); }
-		MEKH D 4 Bright { BZ_Shell("BdRocket", 30, 16); BZ_Kick(1.5, 0); }
+		WLKV C 4 Bright { A_PlaySound("MISLFIRE", CHAN_BODY); BZ_Shell("BdRocket", -30, 16); BZ_Kick(1.5, 0); }
+		WLKV D 4 Bright { BZ_Shell("BdRocket", 30, 16); BZ_Kick(1.5, 0); }
+		WLKV C 4 Bright { A_PlaySound("MISLFIRE", CHAN_BODY); BZ_Shell("BdRocket", -30, 16); BZ_Kick(1.5, 0); }
+		WLKV D 4 Bright { BZ_Shell("BdRocket", 30, 16); BZ_Kick(1.5, 0); }
 		Goto Ready;
 	Spawn:
 		TNT1 A -1;

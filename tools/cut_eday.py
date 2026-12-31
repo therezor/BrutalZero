@@ -13,6 +13,7 @@ from rims import rims
 from hidden_rooms import settle
 from model_sprites import RENAME, RUBBLE, sprites
 from tank_view import TEXTURES as TANK_VIEW, pictures as tank_view
+from walker_view import TEXTURES as WALKER_VIEW, pictures as walker_view
 
 # level in the pack -> level in the game, and its music
 LEVELS = {"MAP12": ("MAP12", "EDMU11"), "MAP15": ("MAP15", "EDMU14"), "MAP16": ("MAP16", "EDMU13"), "MAP18B": ("MAP18", "EDMU16"),
@@ -38,8 +39,8 @@ DROP = {9800, 9801, 9802, 9803, 9804, 9810, 9811, 9812, 9813, 9814, 9820, 9821, 
 # Subtitles for the 640x400 scripts: which of our scenes a class starts instead
 SCENES = {"edaytxt01": 1, "edaytxt02": 2, "edaytxt03": 3, "edaytxt04": 4, "edaytxt05": 5}
 # Pictures and sounds that our own code uses (mod/VEHICLES)
-OURS = {"TNK1", "TNK9", "TANK", "TNKZ", "MECH", "MEKH", "BIKP", "BKHL", "BKHR", "BKHU", "8762"}
-OUR_SOUNDS = {"tnkengs", "tankf", "tankre", "carste", "carcrash", "infrared", "mechwlk", "mechjump", "bike1", "bike1d", "bikesk", "bikesk2", "bikestrt", "mislfire"}
+OURS = {"TNK1", "TNK9", "TANK", "TNKZ", "MECH", "BIKP", "BKHL", "BKHR", "BKHU", "8762"}
+OUR_SOUNDS = {"tnkengs", "tankf", "tankre", "carcrash", "infrared", "mechwlk", "mechjump", "bike1", "bike1d", "bikesk", "bikesk2", "bikestrt", "mislfire"}
 PARTS = {"THINGS", "LINEDEFS", "SIDEDEFS", "VERTEXES", "SEGS", "SSECTORS", "NODES", "SECTORS", "REJECT", "BLOCKMAP",
          "BEHAVIOR", "SCRIPTS", "TEXTMAP", "ZNODES", "DIALOGUE", "ENDMAP"}
 
@@ -159,8 +160,8 @@ bd_pictures = {base(n) for n in bd_files if n.startswith("sprites/")}
 for n in files:
     if n.startswith("sprites/") and base(n)[:4] in used and base(n) not in bd_pictures and base(n)[:4] not in ("PLAY", "POSS", "TNT1"): out["sprites/" + base(n).lower()] = read(n)
 for n, d in sprites(read, files): out["sprites/" + n.lower()] = d
-for n, d in tank_view(read): out["patches/" + n] = d
-out["textures.tank"] = TANK_VIEW.encode()
+for n, d in [*tank_view(read), *walker_view(read)]: out["patches/" + n] = d
+out["textures.vehicles"] = (TANK_VIEW + WALKER_VIEW).encode()
 anim = "\n".join(strip(text(n)) for n in sorted(top) if n.split(".")[0] == "animdefs" or n == "animfsa")
 blocks = [b for b in re.split(r"(?im)^(?=\s*(?:texture|flat|switch|warp2?|animatedDoor|cameratexture)\b)", anim) if b.strip()]
 keep_anim = []

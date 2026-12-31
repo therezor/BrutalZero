@@ -1,0 +1,7 @@
+// Getting out of a vehicle, and steel against rock. Cut from recordings that are free for all (CC0): "Heavy Steel Door
+// Closing and Locking" by Sandermotions (freesound.org/s/275441), "Car Door Close, Solid" by ninebilly
+// (freesound.org/s/173009) and Kenney's RPG sounds (kenney.nl); the hiss of the cockpit is plain noise.
+bz/hatch "sounds/bz/hatch.wav"
+bz/cockpit "sounds/bz/cockpit.wav"
+bz/stand "sounds/bz/stand.wav"
+bz/bump "sounds/bz/bump.wav"

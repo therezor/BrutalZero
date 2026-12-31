@@ -17,7 +17,9 @@ Sergeant Mark IV, made to run at 30 fps or more on the M5Stack CardputerZero and
     and no gun: 118 km/h is the weapon. Walls and bodies cost speed, and in water it does 40 km/h at most.
   - *Tank:* rolls on when you let go, and the tracks follow where the turret looks. **Space** cannon, **N** machine gun.
     You look out of the hatch, over the hull and the gun; the picture is made from the pack's 3D model (`tools/tank_view.py`).
-  - *Walker:* **Space** guns, **N** rockets, **M** jumps, and whoever is below when it lands has had it.
+  - *Walker:* **Space** guns, **N** rockets, **M** jumps, and whoever is below when it lands has had it. Your eyes are as
+    high as a soldier's head, and the cockpit fills only the lowest fifth of the screen (`tools/walker_view.py`): the
+    pack's own, on this screen, hides everyone nearer than 230 units.
   - The enemy has tanks as well.
 - **More people than monsters.** Nine out of ten enemies are soldiers: most demons become BDLite's (`mod/DECORATE`).
 - **Measured levels.** Each was looked at from 50 places on the device; the ones under 30 fps were left out.
@@ -165,7 +167,7 @@ panel shows from start-up through the menu into a new game.
 Extermination Day is the one file you fetch by hand: get `EDAY_VANILLA.17.zip`, the version for other mods, from its page
 on ModDB and leave it in `~/Downloads`.
 
-The repository holds no game data. The build downloads BDLite, Freedoom and the guns' files from one
+The repository holds no game data, only four short sounds of its own (`mod/sounds`). The build downloads BDLite, Freedoom and the guns' files from one
 fixed commit of Project Brutality, checks them, and makes the package from them. To add a gun, add an entry to
 `tools/gun_table.py`: its animations are one line each.
 
@@ -180,4 +182,5 @@ library. `gh0st-app-check` from the SDK is run before a release.
 
 For your own device only. BDLite, Brutal Doom, Project Brutality and Extermination Day (by Sergeant Mark IV)
 have no licence that allows passing them on, so don't publish the package or put it in a store. LZDoom is GPL-3.0
-(`engine/brutalzero.patch` holds the changes) and Freedoom is BSD-3-Clause.
+(`engine/brutalzero.patch` holds the changes) and Freedoom is BSD-3-Clause. The sounds in `mod/sounds` are cut from
+recordings that are free for all (CC0); `mod/SNDINFO.ride` names them.
