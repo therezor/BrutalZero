@@ -1,14 +1,19 @@
-// The menus in white letters: Freedoom's red ones are hard to read on a small screen, whatever is behind them.
+// The menus in white letters with a black edge (tools/letters.py) and more room between the lines.
+OptionMenuSettings
+{
+	Linespacing 10
+}
 DefaultListMenu
 {
 	Font "BigFont", "White"
-	LineSpacing 16
+	LineSpacing 18
+	Selector "M_SKULL1", -30, -2
 }
 ListMenu "MainMenu"
 {
 	StaticPatch 94, 2, "M_DOOM"
 	Font "BigFont", "White"
-	Position 97, 68
+	Position 97, 64
 	TextItem "$MNU_NEWGAME", "n", "PlayerclassMenu"
 	TextItem "$MNU_OPTIONS", "o", "OptionsMenu"
 	TextItem "$MNU_LOADGAME", "l", "LoadGameMenu"
@@ -29,4 +34,19 @@ ListMenu "SkillMenu"
 	StaticText 48, 38, "$MNU_CHOOSESKILL"
 	Font "BigFont", "White"
 	Position 48, 63
+}
+ListMenu "LoadGameMenu"
+{
+	NetgameMessage "$LOADNET"
+	Font "BigFont", "Gold"
+	StaticTextCentered 160, 28, "$MNU_LOADGAME"
+	Position 80, 54
+	Class "LoadMenu"
+}
+ListMenu "SaveGameMenu"
+{
+	Font "BigFont", "Gold"
+	StaticTextCentered 160, 28, "$MNU_SAVEGAME"
+	Position 80, 54
+	Class "SaveMenu"
 }

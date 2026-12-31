@@ -2616,6 +2616,24 @@ index 3a54cd2..d273b9b 100644
  	return NULL;
  }
  
+diff --git a/src/v_font.cpp b/src/v_font.cpp
+index ceda90d..ab90c6b 100644
+--- a/src/v_font.cpp
++++ b/src/v_font.cpp
+@@ -1580,6 +1580,13 @@ void FFont::BuildTranslations (const double *luminosity, const uint8_t *identity
+ 
+ 		for (j = 1; j < ActiveColors; j++)
+ 		{
++			// [BZ] A black edge stays black, whatever colour the letter gets: it was dark brown around gold and grey around white.
++			if (identity != NULL && (GPalette.BaseColors[identity[j]].d & 0xffffff) == 0)
++			{
++				remap.Remap[j] = ColorMatcher.Pick(0, 0, 0);
++				remap.Palette[j] = PalEntry(255, 0, 0, 0);
++				continue;
++			}
+ 			int v = int(luminosity[j] * 256.0);
+ 
+ 			// Find the color range that this luminosity value lies within.
 diff --git a/src/v_palette.cpp b/src/v_palette.cpp
 index f364bd2..3223c01 100644
 --- a/src/v_palette.cpp
@@ -2804,3 +2822,98 @@ index a018da7..eead997 100644
  
  	int x, y;
  
+diff --git a/wadsrc/static/zscript/ui/menu/loadsavemenu.zs b/wadsrc/static/zscript/ui/menu/loadsavemenu.zs
+index c0f125b..79dc408 100644
+--- a/wadsrc/static/zscript/ui/menu/loadsavemenu.zs
++++ b/wadsrc/static/zscript/ui/menu/loadsavemenu.zs
+@@ -119,7 +119,7 @@ class LoadSaveMenu : ListMenu
+ 		savepicHeight = 135*screen.GetHeight()/400;
+ 		manager.WindowSize = savepicWidth / CleanXfac;
+ 
+-		rowHeight = (ConFont.GetHeight() + 1) * CleanYfac;
++		rowHeight = (SmallFont.GetHeight() + 1) * CleanYfac;
+ 		listboxLeft = savepicLeft + savepicWidth + 14;
+ 		listboxTop = savepicTop;
+ 		listboxWidth = screen.GetWidth() - listboxLeft - 10;
+@@ -235,19 +235,19 @@ class LoadSaveMenu : ListMenu
+ 				didSeeSelected = true;
+ 				if (!mEntering)
+ 				{
+-					screen.DrawText (ConFont, colr, listboxLeft+1, listboxTop+rowHeight*i+CleanYfac, node.SaveTitle, DTA_CleanNoMove, true);
++					screen.DrawText (SmallFont, colr, listboxLeft+1, listboxTop+rowHeight*i+CleanYfac, node.SaveTitle, DTA_CleanNoMove, true);
+ 				}
+ 				else
+ 				{
+-					String s = mInput.GetText() .. ConFont.GetCursor();
+-					int length = ConFont.StringWidth(s) * CleanXFac;
++					String s = mInput.GetText() .. SmallFont.GetCursor();
++					int length = SmallFont.StringWidth(s) * CleanXFac;
+ 					int displacement = min(0, listboxWidth - 2 - length);
+-					screen.DrawText (ConFont, Font.CR_WHITE, listboxLeft + 1 + displacement, listboxTop+rowHeight*i+CleanYfac, s, DTA_CleanNoMove, true);
++					screen.DrawText (SmallFont, Font.CR_WHITE, listboxLeft + 1 + displacement, listboxTop+rowHeight*i+CleanYfac, s, DTA_CleanNoMove, true);
+ 				}
+ 			}
+ 			else
+ 			{
+-				screen.DrawText (ConFont, colr, listboxLeft+1, listboxTop+rowHeight*i+CleanYfac, node.SaveTitle, DTA_CleanNoMove, true);
++				screen.DrawText (SmallFont, colr, listboxLeft+1, listboxTop+rowHeight*i+CleanYfac, node.SaveTitle, DTA_CleanNoMove, true);
+ 			}
+ 			screen.ClearClipRect();
+ 			j++;
+@@ -480,7 +480,7 @@ class SaveMenu : LoadSaveMenu
+ 		if (mkey == MKEY_Enter)
+ 		{
+ 			String SavegameString = (Selected != 0)? manager.GetSavegame(Selected).SaveTitle : "";
+-			mInput = TextEnterMenu.OpenTextEnter(self, ConFont, SavegameString, -1, fromcontroller);
++			mInput = TextEnterMenu.OpenTextEnter(self, SmallFont, SavegameString, -1, fromcontroller);
+ 			mInput.ActivateMenu();
+ 			mEntering = true;
+ 		}
+diff --git a/wadsrc/static/zscript/ui/menu/newplayermenu.zs b/wadsrc/static/zscript/ui/menu/newplayermenu.zs
+index 0c985f7..529025d 100644
+--- a/wadsrc/static/zscript/ui/menu/newplayermenu.zs
++++ b/wadsrc/static/zscript/ui/menu/newplayermenu.zs
+@@ -439,7 +439,7 @@ class NewPlayerMenu : OptionMenu
+ 
+ 	override int GetIndent()
+ 	{
+-		return Super.GetIndent() - 35*CleanXfac_1;
++		return Super.GetIndent() - (CleanWidth_1 > 340 ? 35*CleanXfac_1 : 0);	// [BZ] no room for that on 320 dots
+ 	}
+ 	
+ 
+diff --git a/wadsrc/static/zscript/ui/menu/optionmenuitems.zs b/wadsrc/static/zscript/ui/menu/optionmenuitems.zs
+index a443c7e..7f3a140 100644
+--- a/wadsrc/static/zscript/ui/menu/optionmenuitems.zs
++++ b/wadsrc/static/zscript/ui/menu/optionmenuitems.zs
+@@ -515,7 +515,7 @@ class OptionMenuItemControlBase : OptionMenuItem
+ 		description = KeyBindings.NameAllKeys(keys);
+ 		if (description.Length() > 0)
+ 		{
+-			Menu.DrawConText(Font.CR_WHITE, indent + CursorSpace(), y + (OptionMenuSettings.mLinespacing-8)*CleanYfac_1, description);
++			screen.DrawText(SmallFont, Font.CR_WHITE, indent + CursorSpace(), y, description, DTA_CleanNoMove_1, true);
+ 		}
+ 		else
+ 		{
+@@ -783,7 +783,7 @@ class OptionMenuSliderBase : OptionMenuItem
+ 		if (fracdigits >= 0 && right + maxlen <= screen.GetWidth())
+ 		{
+ 			textbuf = String.format(formater, cur);
+-			drawText(right, y, Font.CR_DARKGRAY, textbuf, grayed);
++			drawText(right, y, OptionMenuSettings.mFontColorValue, textbuf, grayed);
+ 		}
+ 	}
+ 
+diff --git a/wadsrc/static/zscript/ui/statscreen/statscreen.zs b/wadsrc/static/zscript/ui/statscreen/statscreen.zs
+index 9963d62..cfc90c7 100644
+--- a/wadsrc/static/zscript/ui/statscreen/statscreen.zs
++++ b/wadsrc/static/zscript/ui/statscreen/statscreen.zs
+@@ -46,7 +46,7 @@ class StatusScreen abstract play version("2.5")
+ 
+ 		// SINGPLE-PLAYER STUFF
+ 		SP_STATSX = 50,
+-		SP_STATSY = 50,
++		SP_STATSY = 62,	// [BZ] was 50: below the word above it
+ 
+ 		SP_TIMEX = 8,
+ 		SP_TIMEY = (200 - 32),

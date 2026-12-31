@@ -9,4 +9,12 @@ BZTASK_MAP20 = "Downtown. A tank is waiting for you.";
 BZTASK_MAP21 = "The portal. Kill what guards it.";
 BZTASK_MAP22 = "The army is here. Storm the gate of Hell with it.";
 BZTASK_MAP42 = "Get out of the castle.";
+// Titles that fit on the screen
+CNTRLMNU_ACTION_TITLE = "Action keys";
+CNTRLMNU_WEAPONS_TITLE = "Weapon keys";
+CNTRLMNU_INVENTORY_TITLE = "Inventory keys";
+CNTRLMNU_OTHER_TITLE = "Other keys";
+CNTRLMNU_POPUPS_TITLE = "Popup keys";
+OPTMNU_REVERB = "Reverb editor";
+PLYRMNU_SWITCHONPICKUP = "New gun up";
 BZ_STORAGE = "Take what you need in the storage room, then leave.";

@@ -151,6 +151,9 @@ undrawn, where stripes of earlier pictures stayed:
 - Where a level's land ends, the ground goes on to the horizon.
 - The first level showed a second storey of mountains over its canyon, smaller than the road under it. It is left out.
 
+**Letters made for the small screen** (`tools/letters.py`): menus, messages and the page after a level use upright, thick
+letters with a black edge, in the manner of the game's name on the title. Freedoom's lean over, with a diamond for an O.
+
 Two LZDoom faults are fixed as well: a crash when FluidSynth music has no sound font, and a five-second limit
 that could crash the game after the launcher had paused it.
 
