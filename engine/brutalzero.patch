@@ -128,7 +128,7 @@ index 0000000..d9ac1e7
 +void BZ_ReadAhead ();
 diff --git a/src/bz_net.cpp b/src/bz_net.cpp
 new file mode 100644
-index 0000000..b7fa9e8
+index 0000000..5e51480
 --- /dev/null
 +++ b/src/bz_net.cpp
 @@ -0,0 +1,347 @@
@@ -211,7 +211,7 @@ index 0000000..b7fa9e8
 +	if (sum == 0)
 +	{
 +		sum = 2166136261u;
-+		for (int i = 0, n = Wads.GetNumLumps (); i < n; i++) sum = (sum ^ uint32_t(Wads.LumpLength (i))) * 16777619u;
++		for (int i = 0, n = Wads.GetNumLumps (); i < n; i++) if (stricmp (Wads.GetLumpFullName (i), "graphics/TITLEPIC.png") && stricmp (Wads.GetLumpFullName (i), "graphics/M_DOOM.png")) sum = (sum ^ uint32_t(Wads.LumpLength (i))) * 16777619u;
 +		if (sum == 0) sum = 1;
 +	}
 +	return sum;
@@ -1285,7 +1285,7 @@ index 9ed3e24..a6d18cf 100644
  	{
  		num = crosshair;
 diff --git a/src/i_net.cpp b/src/i_net.cpp
-index a63a145..c2163e9 100644
+index a63a145..2ad4734 100644
 --- a/src/i_net.cpp
 +++ b/src/i_net.cpp
 @@ -47,6 +47,8 @@
@@ -1582,7 +1582,7 @@ index a63a145..c2163e9 100644
 +		if (packet.Fake == PRE_FAKE && packet.Message == PRE_OTHERDATA && (anyhost || FindNode(from) == 1))
 +		{
 +			doomcom.numnodes = 0;
-+			I_Error ("The host has another version of the game.\nBoth need the same version, and the same\ndoom2.wad if you use your own.");
++			I_Error ("The host has another version of the game.\nBoth need the same version and the same levels:\nExtermination Day or Freedoom.");
 +		}
  		if (packet.Fake == PRE_FAKE && FindNode(from) == 1)
  		{
@@ -1769,7 +1769,7 @@ index d196688..a00684b 100644
  		return false;			// [KS] too far
  
 diff --git a/src/p_glnodes.cpp b/src/p_glnodes.cpp
-index 8bdc59b..306f5ac 100644
+index 8bdc59b..f374d75 100644
 --- a/src/p_glnodes.cpp
 +++ b/src/p_glnodes.cpp
 @@ -77,7 +77,8 @@ CVAR(Bool, gl_cachenodes, true, CVAR_ARCHIVE|CVAR_GLOBALCONFIG)
@@ -1782,20 +1782,22 @@ index 8bdc59b..306f5ac 100644
  static void CreateCachedNodes(MapData *map);
  
  
-@@ -868,7 +869,11 @@ bool P_LoadGLNodes(MapData * map)
+@@ -868,7 +869,13 @@ bool P_LoadGLNodes(MapData * map)
  		}
  	}
  
 -	if (!CheckCachedNodes(map))
 +	// BrutalZero: the nodes of the maps that ship are built with the package and lie next to the engine.
 +	// Building them takes up to 3 s on a CardputerZero. A map that is not the same one has another checksum.
-+	FString shipped;
++	// Those of levels that came later are in BZDATA.
++	FString shipped, later;
 +	shipped.Format ("%snodes/%s.gzc", progdir.GetChars(), Wads.GetLumpFullName(map->lumpnum));
-+	if (!CheckCachedNodes(map, shipped) && !CheckCachedNodes(map, CreateCacheName(map, false)))
++	if (getenv ("BZDATA") != nullptr) later.Format ("%s/nodes/%s.gzc", getenv ("BZDATA"), Wads.GetLumpFullName(map->lumpnum));
++	if (!(later.IsNotEmpty() && CheckCachedNodes(map, later)) && !CheckCachedNodes(map, shipped) && !CheckCachedNodes(map, CreateCacheName(map, false)))
  	{
  		FileReader gwalumps[4];
  		char path[256];
-@@ -1161,7 +1166,7 @@ static void CreateCachedNodes(MapData *map)
+@@ -1161,7 +1168,7 @@ static void CreateCachedNodes(MapData *map)
  }
  
  
@@ -1804,7 +1806,7 @@ index 8bdc59b..306f5ac 100644
  {
  	char magic[4] = {0,0,0,0};
  	uint8_t md5[16];
-@@ -1169,7 +1174,6 @@ static bool CheckCachedNodes(MapData *map)
+@@ -1169,7 +1176,6 @@ static bool CheckCachedNodes(MapData *map)
  	uint32_t numlin;
  	TArray<uint32_t> verts;
  
@@ -3457,10 +3459,10 @@ index f6a3aae..ae98614 100644
  		SpriteDrawerFunc colfunc;
 diff --git a/src/textures/bzrawtexture.cpp b/src/textures/bzrawtexture.cpp
 new file mode 100644
-index 0000000..41e4624
+index 0000000..68efcf5
 --- /dev/null
 +++ b/src/textures/bzrawtexture.cpp
-@@ -0,0 +1,219 @@
+@@ -0,0 +1,220 @@
 +// BrutalZero: pictures that need no decoding, and an index of them.
 +//
 +// The mod and the maps hold some 7000 PNGs and Doom patches. Opening them all took 3 s of the
@@ -3587,9 +3589,10 @@ index 0000000..41e4624
 +		BZIndexState = 1;
 +		if (getenv ("BZMAKEINDEX") != nullptr) BZIndexState = 2;
 +		FileReader fr;
-+		FString path = progdir + "pictures.idx";
++		FString path = progdir + "pictures.idx", later;
++		if (getenv ("BZDATA") != nullptr) later.Format ("%s/pictures.idx", getenv ("BZDATA"));       // data made on the device
 +		char magic[4];
-+		if (BZIndexState == 1 && fr.OpenFile (path) && fr.Read (magic, 4) == 4 && memcmp (magic, "BZI1", 4) == 0)
++		if (BZIndexState == 1 && ((later.IsNotEmpty() && fr.OpenFile (later)) || fr.OpenFile (path)) && fr.Read (magic, 4) == 4 && memcmp (magic, "BZI1", 4) == 0)
 +		{
 +			TArray<BZPicture> all;
 +			all.Resize (unsigned(fr.GetLength() - 4) / sizeof(BZPicture));

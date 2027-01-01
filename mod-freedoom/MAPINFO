@@ -1,0 +1,36 @@
+// Freedoom's own levels, for as long as Extermination Day is not there (tools/setup). Loaded after brutalzero.pk3.
+clearepisodes
+episode MAP01 { name = "Freedoom" }
+defaultmap { par = 600 fallingdamage fade = "10 10 14" }
+map MAP01 lookup "HUSTR_1" { levelnum = 1 next = "MAP02" secretnext = "MAP02" sky1 = "RSKY1" music = "$MUSIC_RUNNIN" }
+map MAP02 lookup "HUSTR_2" { levelnum = 2 next = "MAP03" secretnext = "MAP03" sky1 = "RSKY1" music = "$MUSIC_STALKS" }
+map MAP03 lookup "HUSTR_3" { levelnum = 3 next = "MAP04" secretnext = "MAP04" sky1 = "RSKY1" music = "$MUSIC_COUNTD" }
+map MAP04 lookup "HUSTR_4" { levelnum = 4 next = "MAP05" secretnext = "MAP05" sky1 = "RSKY1" music = "$MUSIC_BETWEE" }
+map MAP05 lookup "HUSTR_5" { levelnum = 5 next = "MAP06" secretnext = "MAP06" sky1 = "RSKY1" music = "$MUSIC_DOOM" }
+map MAP06 lookup "HUSTR_6" { levelnum = 6 next = "MAP07" secretnext = "MAP07" sky1 = "RSKY1" music = "$MUSIC_THE_DA" }
+map MAP07 lookup "HUSTR_7" { levelnum = 7 next = "MAP08" secretnext = "MAP08" sky1 = "RSKY1" music = "$MUSIC_SHAWN" }
+map MAP08 lookup "HUSTR_8" { levelnum = 8 next = "MAP09" secretnext = "MAP09" sky1 = "RSKY1" music = "$MUSIC_DDTBLU" }
+map MAP09 lookup "HUSTR_9" { levelnum = 9 next = "MAP10" secretnext = "MAP10" sky1 = "RSKY1" music = "$MUSIC_IN_CIT" }
+map MAP10 lookup "HUSTR_10" { levelnum = 10 next = "MAP11" secretnext = "MAP11" sky1 = "RSKY1" music = "$MUSIC_DEAD" }
+map MAP11 lookup "HUSTR_11" { levelnum = 11 next = "MAP12" secretnext = "MAP12" sky1 = "RSKY1" music = "$MUSIC_STLKS2" }
+map MAP12 lookup "HUSTR_12" { levelnum = 12 next = "MAP13" secretnext = "MAP13" sky1 = "RSKY2" music = "$MUSIC_THEDA2" }
+map MAP13 lookup "HUSTR_13" { levelnum = 13 next = "MAP14" secretnext = "MAP14" sky1 = "RSKY2" music = "$MUSIC_DOOM2" }
+map MAP14 lookup "HUSTR_14" { levelnum = 14 next = "MAP15" secretnext = "MAP15" sky1 = "RSKY2" music = "$MUSIC_DDTBL2" }
+map MAP15 lookup "HUSTR_15" { levelnum = 15 next = "MAP16" secretnext = "MAP31" sky1 = "RSKY2" music = "$MUSIC_RUNNI2" }
+map MAP16 lookup "HUSTR_16" { levelnum = 16 next = "MAP17" secretnext = "MAP17" sky1 = "RSKY2" music = "$MUSIC_DEAD2" }
+map MAP17 lookup "HUSTR_17" { levelnum = 17 next = "MAP18" secretnext = "MAP18" sky1 = "RSKY2" music = "$MUSIC_STLKS3" }
+map MAP18 lookup "HUSTR_18" { levelnum = 18 next = "MAP19" secretnext = "MAP19" sky1 = "RSKY2" music = "$MUSIC_ROMERO" }
+map MAP19 lookup "HUSTR_19" { levelnum = 19 next = "MAP20" secretnext = "MAP20" sky1 = "RSKY2" music = "$MUSIC_SHAWN2" }
+map MAP20 lookup "HUSTR_20" { levelnum = 20 next = "MAP21" secretnext = "MAP21" sky1 = "RSKY2" music = "$MUSIC_MESSAG" }
+map MAP21 lookup "HUSTR_21" { levelnum = 21 next = "MAP22" secretnext = "MAP22" sky1 = "RSKY3" music = "$MUSIC_COUNT2" }
+map MAP22 lookup "HUSTR_22" { levelnum = 22 next = "MAP23" secretnext = "MAP23" sky1 = "RSKY3" music = "$MUSIC_DDTBL3" }
+map MAP23 lookup "HUSTR_23" { levelnum = 23 next = "MAP24" secretnext = "MAP24" sky1 = "RSKY3" music = "$MUSIC_AMPIE" }
+map MAP24 lookup "HUSTR_24" { levelnum = 24 next = "MAP25" secretnext = "MAP25" sky1 = "RSKY3" music = "$MUSIC_THEDA3" }
+map MAP25 lookup "HUSTR_25" { levelnum = 25 next = "MAP26" secretnext = "MAP26" sky1 = "RSKY3" music = "$MUSIC_ADRIAN" }
+map MAP26 lookup "HUSTR_26" { levelnum = 26 next = "MAP27" secretnext = "MAP27" sky1 = "RSKY3" music = "$MUSIC_MESSG2" }
+map MAP27 lookup "HUSTR_27" { levelnum = 27 next = "MAP28" secretnext = "MAP28" sky1 = "RSKY3" music = "$MUSIC_ROMER2" }
+map MAP28 lookup "HUSTR_28" { levelnum = 28 next = "MAP29" secretnext = "MAP29" sky1 = "RSKY3" music = "$MUSIC_TENSE" }
+map MAP29 lookup "HUSTR_29" { levelnum = 29 next = "MAP30" secretnext = "MAP30" sky1 = "RSKY3" music = "$MUSIC_SHAWN3" }
+map MAP30 lookup "HUSTR_30" { levelnum = 30 next = "EndTitle" secretnext = "EndTitle" sky1 = "RSKY3" music = "$MUSIC_OPENIN" }
+map MAP31 lookup "HUSTR_31" { levelnum = 31 next = "MAP16" secretnext = "MAP32" sky1 = "RSKY3" music = "$MUSIC_EVIL" }
+map MAP32 lookup "HUSTR_32" { levelnum = 32 next = "MAP16" secretnext = "MAP16" sky1 = "RSKY3" music = "$MUSIC_ULTIMA" }

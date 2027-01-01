@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Cut Extermination Day down to the levels that ship and to what stands on them.
-Usage: cut_eday.py <EDAY_VANILLA.17.zip> <bdlite.pk3> <freedoom2.wad> <maps.wad> <story.pk3>
+Usage: cut_eday.py <EDAY_VANILLA.17.zip> <bdlite.pk3> <freedoom2.wad> <maps.wad> <story.pk3> <dir with TITLEPIC.png and M_DOOM.png>
 
 The pack is 185 MB, made for a PC: 45 levels, 1700 kinds of things, half of them as 3D models, which the software
 renderer does not draw. This keeps the chosen levels, the things those need, down to the last splinter, and their
@@ -8,7 +8,7 @@ pictures and sounds. Cars and lamp posts become flat pictures (model_sprites.py)
 the dialogue goes from scripts meant for 640x400 to our own subtitles (mod/STORY)."""
 import collections, concurrent.futures as cf, io, os, re, struct, subprocess, sys, zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from raw_art import wad_lumps
+from raw_art import inner, wad_lumps
 from hidden_rooms import settle
 from model_sprites import RENAME, RUBBLE, sprites
 from tank_view import TEXTURES as TANK_VIEW, pictures as tank_view
@@ -51,9 +51,8 @@ OUR_SOUNDS = {"tnkengs", "tankf", "tankre", "carcrash", "infrared", "mechwlk", "
 PARTS = {"THINGS", "LINEDEFS", "SIDEDEFS", "VERTEXES", "SEGS", "SSECTORS", "NODES", "SECTORS", "REJECT", "BLOCKMAP",
          "BEHAVIOR", "SCRIPTS", "TEXTMAP", "ZNODES", "DIALOGUE", "ENDMAP"}
 
-outer, bdlite, freedoom, out_maps, out_pk3 = sys.argv[1:6]
-z = zipfile.ZipFile(outer)
-z = zipfile.ZipFile(io.BytesIO(z.read(next(n for n in z.namelist() if n.lower().endswith(".pk3")))))
+outer, bdlite, freedoom, out_maps, out_pk3, title = sys.argv[1:7]
+z = inner(outer)
 files = {n.lower(): n for n in z.namelist() if not n.endswith("/")}          # of two files with one name, the later one counts
 read = lambda n: z.read(files[n.lower()])
 text = lambda n: read(n).decode("latin1").replace("\r", "")
@@ -168,6 +167,7 @@ for n in files:
     if n.startswith("sprites/") and base(n)[:4] in used and base(n) not in bd_pictures and base(n)[:4] not in ("PLAY", "POSS", "TNT1"): out["sprites/" + base(n).lower()] = read(n)
 for n, d in sprites(read, files): out["sprites/" + n.lower()] = d
 for n, d in [*tank_view(read), *walker_view(read)]: out["patches/" + n] = d
+for n in ("TITLEPIC", "M_DOOM"): out[f"graphics/{n}.png"] = open(f"{title}/{n}.png", "rb").read()
 out["textures.vehicles"] = (TANK_VIEW + WALKER_VIEW).encode()
 anim = "\n".join(strip(text(n)) for n in sorted(top) if n.split(".")[0] == "animdefs" or n == "animfsa")
 blocks = [b for b in re.split(r"(?im)^(?=\s*(?:texture|flat|switch|warp2?|animatedDoor|cameratexture)\b)", anim) if b.strip()]

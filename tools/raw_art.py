@@ -7,17 +7,23 @@ described in textures/bzrawtexture.cpp. Skies, decals, fonts and HUD art stay as
 
 Usage: raw_art.py <in.pk3|in.wad> <a wad with PLAYPAL> <out>      (needs Pillow, lz4 and ffmpeg)
 """
-import concurrent.futures as cf, functools, io, os, struct, sys, zipfile
+import functools, io, multiprocessing, os, shutil, struct, sys, tempfile, zipfile
 import lz4.block
 from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from slim_bdlite import grab, to_wav
+from slim_bdlite import grab, to_wavs
 
 def wad_lumps(data):
     n, at = struct.unpack("<ii", data[4:12])
     for i in range(n):
         p, s, nm = struct.unpack("<ii8s", data[at + 16 * i:at + 16 * i + 16])
         yield nm.split(b"\0")[0].decode("latin1"), data[p:p + s]
+
+def inner(path):
+    """The .pk3 in a pack's .zip. It goes to the disk: it is 180 MB, and the CardputerZero has 414 MB of memory."""
+    z = zipfile.ZipFile(path); f = tempfile.TemporaryFile()
+    with z.open(next(n for n in z.namelist() if n.lower().endswith(".pk3"))) as d: shutil.copyfileobj(d, f, 1 << 20)
+    return zipfile.ZipFile(f)
 
 PAL = []
 @functools.lru_cache(None)
@@ -78,10 +84,12 @@ def art(name, data):
     try: return from_png(data) if data[:4] == b"\x89PNG" else from_patch(data)
     except (OSError, SyntaxError, ValueError, struct.error): return None
 
+def art_of(one): return art(*one)
+
 def main(src, palwad, dst):
     PAL[:] = [tuple(p[i:i + 3]) for n, p in wad_lumps(open(palwad, "rb").read()) if n == "PLAYPAL" for i in range(0, 768, 3)][:256]
-    data = open(src, "rb").read(); items, inside = [], ""
-    if data[:2] == b"PK":
+    data = open(src, "rb").read(); items, inside = [], ""; pk3 = data[:2] == b"PK"
+    if pk3:
         z = zipfile.ZipFile(io.BytesIO(data))
         for n in z.namelist():
             if not n.endswith("/"): items.append((n, z.read(n), n.lower().split("/")[0] in ("sprites", "textures", "patches"), n.lower().startswith("sounds/")))
@@ -90,15 +98,14 @@ def main(src, palwad, dst):
             if n.upper().endswith("_START"): inside = n.upper()
             if n.upper().endswith("_END"): inside = ""
             items.append((n, d, inside in ("S_START", "SS_START", "TX_START", "P_START", "PP_START"), not inside and d[:4] in (b"OggS", b"RIFF") or d[:3] == b"ID3"))
-    done = kept = 0; out = []
-    with cf.ThreadPoolExecutor(8) as pool:
-        waves = {i: pool.submit(to_wav, d) for i, (n, d, _, s) in enumerate(items) if s}
-        for i, (n, d, picture, _) in enumerate(items):
-            if i in waves: d = waves[i].result() or d
-            elif picture and d:
-                r = art(os.path.basename(n), d); done += r is not None; kept += r is None; d = r or d
-            out.append((n, d))
-    if data[:2] == b"PK":
+    del data; done = kept = 0; out = [d for _, d, _, _ in items]; names = [n for n, _, _, _ in items]
+    waves = [i for i, one in enumerate(items) if one[3]]; todo = [i for i, one in enumerate(items) if one[2] and one[1] and not one[3]]
+    for i, d in zip(waves, to_wavs([out[i] for i in waves])): out[i] = d or out[i]
+    with multiprocessing.get_context("fork").Pool(min(4, os.cpu_count())) as pool:
+        for i, r in zip(todo, pool.imap(art_of, ((os.path.basename(names[i]), out[i]) for i in todo), 16)):
+            done += r is not None; kept += r is None; out[i] = r or out[i]
+    out = list(zip(names, out))
+    if pk3:
         with zipfile.ZipFile(dst, "w") as z:                  # stored, not packed: the .deb packs it anyway
             for n, d in out: z.writestr(zipfile.ZipInfo(n, (2020, 1, 1, 0, 0, 0)), d)
     else:

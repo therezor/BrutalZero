@@ -3,9 +3,9 @@
 Extermination Day has only a gun barrel for this, which looks like a rocket launcher in your hands. The tank's own 3D
 model is drawn here from the commander's place, one picture for each moment of a shot, dot for dot at the board's 320x170.
 """
-import io, math, random, struct
+import io, math, multiprocessing, random, struct
 from PIL import Image
-from model_sprites import png
+from model_sprites import png, row
 
 W, H, TOP, N = 320, 178, 44, 3                    # the picture; its first row; drawn so many times larger
 CAM, PITCH, FOCAL, HORIZON = (-26, 2, 46), 0.15, 150, 90
@@ -45,7 +45,8 @@ def render(parts):
                 area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
                 if abs(area) < 1e-6: continue
                 for y in range(max(0, math.floor(min(ay, by, cy))), min(h2, math.ceil(max(ay, by, cy)) + 1)):
-                    for x in range(max(0, math.floor(min(ax, bx, cx))), min(w2, math.ceil(max(ax, bx, cx)) + 1)):
+                    lo, hi = row(ax, ay, bx, by, cx, cy, area, y + .5)
+                    for x in range(max(0, math.floor(lo)), min(w2, math.ceil(hi) + 1)):
                         X, Y = x + .5, y + .5
                         b = ((X - ax) * (cy - ay) - (Y - ay) * (cx - ax)) / area; g = ((bx - ax) * (Y - ay) - (by - ay) * (X - ax)) / area; a = 1 - b - g
                         if a < 0 or b < 0 or g < 0: continue
@@ -79,11 +80,11 @@ def pictures(read):
     turret, hull = list(surfaces(read("models/vehicles/tankturret1.md3"))), list(surfaces(read("models/vehicles/tankbase.md3")))
     steel, paint = img("turret1.png"), img("tankchasis.png")
     hull = [([[(x * 1.7, y * 1.3, z - 16, u, v) for x, y, z, u, v in t] for t in s], paint) for s in hull]        # a longer one, further down
-    done = {}
+    backs = sorted({back for back, _, _ in FRAMES.values()})
+    long = lambda s, back: [[(27 + (p[0] - 27) * LONG - back,) + p[1:] for p in t] for t in s]
+    scenes = [[(long(s, back) if i in BARREL else s, steel) for i, s in enumerate(turret) if i not in AERIALS] + hull for back in backs]
+    with multiprocessing.get_context("fork").Pool(min(4, len(backs))) as pool: done = dict(zip(backs, pool.map(render, scenes)))
     for name, (back, shot, guns) in FRAMES.items():
-        if back not in done:
-            long = lambda s: [[(27 + (p[0] - 27) * LONG - back,) + p[1:] for p in t] for t in s]
-            done[back] = render([(long(s) if i in BARREL else s, steel) for i, s in enumerate(turret) if i not in AERIALS] + hull)
         view, near = done[back][0].copy(), done[back][1]
         if shot: fire(view, near, (27 + 37.2 * LONG - back, 1.1, 14), shot, name)
         if guns:

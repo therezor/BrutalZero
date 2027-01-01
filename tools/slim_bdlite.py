@@ -10,7 +10,7 @@ The display also gets the number of hand grenades, which BDLite only shows with 
 
 Usage: slim_bdlite.py bdlite.pk3 out.pk3      (needs Pillow and ffmpeg)
 """
-import concurrent.futures as cf, io, os, struct, subprocess, sys, zipfile
+import concurrent.futures as cf, io, os, struct, subprocess, sys, tempfile, zipfile
 from PIL import Image, ImageFile
 
 ImageFile.LOAD_TRUNCATED_IMAGES = True      # half of BDLite's PNGs have a wrong checksum on their offsets; the engine never looks
@@ -56,17 +56,39 @@ def shrink(png, limit):
     ox, oy = grab(png) or (0, 0)
     return buf.getvalue(), nw, nh, nw / w, nh / h, round(ox * nw / w), round(oy * nh / h)
 
-def to_wav(data):
+def sample_rate(data):
+    """Out of the header. Asking ffprobe takes the CardputerZero 0.8 s a file."""
+    if data[:4] == b"RIFF" and (at := data.find(b"fmt ", 0, 200)) > 0: return struct.unpack_from("<I", data, at + 12)[0]
+    if data[:4] == b"OggS" and (at := data.find(b"\x01vorbis", 0, 200)) > 0: return struct.unpack_from("<I", data, at + 12)[0]
     probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=sample_rate", "-of", "csv=p=0", "-i", "pipe:0"],
                            input=data, capture_output=True)
-    try: rate = min(22050, int(probe.stdout.split(b"\n")[0].strip(b", \r")))
-    except ValueError: return None
-    out = subprocess.run(["ffmpeg", "-v", "error", "-i", "pipe:0", "-map", "0:a:0", "-ac", "1", "-ar", str(rate),
-                          "-map_metadata", "-1", "-fflags", "+bitexact", "-c:a", "pcm_s16le", "-f", "wav", "pipe:1"], input=data, capture_output=True)
-    if out.returncode or len(out.stdout) < 100: return None
-    wav = bytearray(out.stdout)                     # ffmpeg can't seek back in a pipe to fill in the sizes
-    at = wav.index(b"data"); struct.pack_into("<I", wav, 4, len(wav) - 8); struct.pack_into("<I", wav, at + 4, len(wav) - at - 8)
-    return bytes(wav)
+    try: return int(probe.stdout.split(b"\n")[0].strip(b", \r"))
+    except ValueError: return 0
+
+def ready(data):
+    """Already as it should be: what came out of here once comes out the same"""
+    return len(data) > 100 and data[:4] == b"RIFF" and data[8:24] == b"WAVEfmt \x10\0\0\0" and data[36:40] == b"data" and \
+        struct.unpack_from("<HHI", data, 20)[:2] == (1, 1) and struct.unpack_from("<I", data, 24)[0] <= 22050 and data[34:36] == b"\x10\0"
+
+def to_wavs(files, cut=lambda i: ()):
+    """Sounds as plain 16-bit mono, 22 kHz at most; None for one that can't be read. Many at once, because on the CardputerZero
+    ffmpeg needs longer to start than for its work."""
+    done = [d if ready(d) and not cut(i) else None for i, d in enumerate(files)]
+    todo = [(i, r) for i, d in enumerate(files) if done[i] is None and (r := min(22050, sample_rate(d)))]
+    with tempfile.TemporaryDirectory() as t:
+        def convert(part):
+            call = ["ffmpeg", "-v", "error", "-y", "-filter_threads", "1", "-filter_complex_threads", "1"]
+            for i, _ in part:
+                open(f"{t}/{i}.in", "wb").write(files[i]); call += ["-threads", "1", "-i", f"{t}/{i}.in"]
+            for k, (i, r) in enumerate(part):
+                call += ["-map", f"{k}:a:0", *cut(i), "-ac", "1", "-ar", str(r), "-map_metadata", "-1", "-fflags", "+bitexact", "-c:a", "pcm_s16le", "-f", "wav", f"{t}/{i}.out"]
+            if subprocess.run(call, capture_output=True, stdin=subprocess.DEVNULL).returncode:
+                for one in part if len(part) > 1 else (): convert([one])           # one bad file spoils all: find it
+                return
+            for i, _ in part:
+                d = open(f"{t}/{i}.out", "rb").read(); os.remove(f"{t}/{i}.out"); os.remove(f"{t}/{i}.in"); done[i] = d if len(d) >= 100 else None
+        with cf.ThreadPoolExecutor(os.cpu_count()) as pool: list(pool.map(convert, [todo[k:k + 20] for k in range(0, len(todo), 20)]))
+    return done
 
 def main(src, dst):
     zin = zipfile.ZipFile(src); names = [n for n in zin.namelist() if not n.endswith("/")]
@@ -82,10 +104,9 @@ def main(src, dst):
             files[n] = done[0]; name = os.path.splitext(os.path.basename(n))[0].upper()
             textures.append(f'Sprite "{name}", {done[1]}, {done[2]}\n{{\n\tXScale {done[3]:.4f}\n\tYScale {done[4]:.4f}\n\tOffset {done[5]}, {done[6]}\n\tPatch "{name}", 0, 0\n}}\n')
     sounds = [n for n in names if n.lower().startswith("sounds/")]
-    with cf.ThreadPoolExecutor(8) as pool:
-        for n, wav in zip(sounds, pool.map(lambda n: to_wav(files[n]), sounds)):
-            if wav: files[n] = wav
-            else: print("kept as it is:", n)
+    for n, wav in zip(sounds, to_wavs([files[n] for n in sounds])):
+        if wav: files[n] = wav
+        else: print("kept as it is:", n)
     with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         def put(n, d): z.writestr(zipfile.ZipInfo(n, (2020, 1, 1, 0, 0, 0)), d, zipfile.ZIP_DEFLATED, 9)
         for n in names: put(n, files[n])

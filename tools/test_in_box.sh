@@ -1,11 +1,14 @@
 #!/bin/bash
-# Runs inside a clean box that test.sh starts: "net" checks the network games, nothing given checks all the rest.
+# Runs inside a clean box that test.sh starts: "net" checks the network games, "store"
+# the package for the store and its first start, nothing given checks all the rest.
 set -uo pipefail
 bad=0; ok() { echo "ok    $*"; }; no() { echo "FAIL  $*"; bad=1; }
-DEB=$(ls -t /deb/*.deb 2>/dev/null | head -1); [ -f "$DEB" ] || { echo "FAIL  no package in build/, run ./build.sh first"; exit 1; }; echo "testing $DEB"
+DEB=$(ls -t /deb/$([ "${1:-}" != store ] || echo store/)*.deb 2>/dev/null | head -1); [ -f "$DEB" ] || { echo "FAIL  no package in build/, run ./build.sh first"; exit 1; }; echo "testing $DEB"
 apt-get update -qq && apt-get install -y -qq --no-install-recommends "$DEB" > /tmp/apt.log 2>&1 && ok "installs with its dependencies" || { no "install"; tail /tmp/apt.log; exit 1; }
 missing=$(ldd /usr/lib/brutalzero/lzdoom | grep "not found"); [ -z "$missing" ] && ok "all libraries found" || no "$missing"
 R=/usr/share/APPLaunch d=$R/applications/brutalzero.desktop
+said=$(dpkg-query -W -f '${Installed-Size}' brutalzero); is=$(dpkg -L brutalzero | while read -r f; do [ -f "$f" ] && stat -c %s "$f"; done | awk '{s += $1} END {print int(s / 1024)}')
+[ $((said * 10)) -gt $((is * 9)) ] && [ $((said * 9)) -lt $((is * 10)) ] && ok "takes $((is / 1024)) MB, as it says" || no "takes $is KB, but says $said"
 [ "$(ls $R/applications | wc -l)" = 1 ] && ok "one icon: $(sed -n 's/^Name=//p' $d)" || no "expected one icon, found: $(ls $R/applications)"
 e=$(sed -n 's/^Exec=//p' $d); i=$(sed -n 's/^Icon=//p' $d)
 case $e in /*) ;; *) no "Exec is not an absolute path";; esac
@@ -13,6 +16,66 @@ case $e in *[\|\&\;\<\>\$\`\\]*) no "Exec has a character the launcher refuses";
 [ -x "$e" ] || no "$e is not executable"; [ -f "$R/$i" ] || no "no icon at $R/$i"
 [ "$(stat -c %s /usr/share/brutalzero/loading.565)" = 108800 ] && ok "loading picture is one screen" || no "loading picture has the wrong size"
 
+if [ "${1:-}" = store ]; then
+L=/usr/lib/brutalzero S=/usr/share/brutalzero FULL=$(ls -t /deb/*.deb | head -1)
+# Only what may be passed on: nothing of BDLite, Project Brutality and Extermination Day, by name and by what is in the files
+cat > /tmp/foreign.py <<'P'
+import hashlib, os, subprocess, sys, zipfile
+def parts(p):
+    z = zipfile.ZipFile(p); return {n: z.read(n) for n in z.namelist() if not n.endswith("/")}
+full, store = sys.argv[1:3]; theirs = {}
+for p in ("bdlite", "guns", "story"): theirs.update({hashlib.sha1(d).digest(): f"{p}: {n}" for n, d in parts(f"{full}/usr/share/brutalzero/{p}.pk3").items() if len(d) > 60})
+d = open(f"{full}/usr/share/brutalzero/maps.wad", "rb").read(); bad = []
+for top, _, files in os.walk(store):
+    for f in files:
+        p = os.path.join(top, f); body = open(p, "rb").read()
+        for n, x in (parts(p) if f.endswith(".pk3") else {f: body}).items():
+            if (t := theirs.get(hashlib.sha1(x).digest())): bad.append(f"{f}/{n} = {t}")
+        if f in ("bdlite.pk3", "guns.pk3", "story.pk3", "maps.wad") or body == d: bad.append(f)
+print(*bad[:5]); sys.exit(bool(bad))
+P
+dpkg -x "$DEB" /tmp/s; dpkg -x "$FULL" /tmp/f
+what=$(python3 -I /tmp/foreign.py /tmp/f /tmp/s) && ok "nothing in it that may not be passed on" || no "foreign files: $what"
+# first <user> <seconds until Enter> <then Esc after> [arguments]: open the game with a file for the panel and a pipe for the keys
+cat > /tmp/press.py <<'P'
+import os, struct, sys, time
+fd = os.open(sys.argv[1], os.O_RDWR)
+for a in sys.argv[2:]: wait, code = a.split(":"); time.sleep(float(wait)); os.write(fd, struct.pack("llHHi", 0, 0, 1, int(code), 1))
+time.sleep(900)
+P
+first() { local u=$1 k=$2; shift 2; rm -f "/tmp/$u.keys"; mkfifo "/tmp/$u.keys"; [ -f "/tmp/$u.panel" ] || head -c 108800 /dev/zero > "/tmp/$u.panel"; chmod 666 "/tmp/$u".*
+    python3 -I /tmp/press.py "/tmp/$u.keys" $k & local p=$!
+    su "$u" -c "echo 'wait 60; quit' > ~/q.cfg; LV_LINUX_FBDEV_DEVICE=/tmp/$u.panel LV_LINUX_KEYBOARD_DEVICE=/tmp/$u.keys SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 400 $R/bin/brutalzero $* +exec ~/q.cfg" > "/tmp/$u.out" 2>&1; local r=$?; kill $p; return $r; }
+useradd -m s1; useradd -m s2; useradd -m s3; H=.local/share/brutalzero/data
+first s1 "4:1" +map map01; r=$?; [ $r = 0 ] && ! grep -aq "Hydroelectric" /tmp/s1.out && [ ! -e /home/s1/$H/recipe ] && ok "Esc on the first page closes it, and nothing was fetched" || no "Esc on the first page: exit $r"
+t=$(date +%s); https_proxy=http://127.0.0.1:9 first s3 "4:28 8:1" +map map01; r=$?; t=$(($(date +%s) - t))
+[ $r = 0 ] && [ $t -lt 30 ] && ! grep -aq "Hydroelectric" /tmp/s3.out && [ ! -e /home/s3/$H/recipe ] && ok "without a network it says so, and Esc closes it" || no "without a network: exit $r after $t s"
+( mkdir /home/s2/Downloads; echo "not a pack" > /home/s2/Downloads/eday_old.zip; ln -s /deb/downloads/eday17.zip /home/s2/Downloads/EDAY_VANILLA.17.zip; chown -hR s2 /home/s2/Downloads; first s2 "9:28" +map map12 ) &
+first s1 "4:28 12:1" +map map01; had=$(cat /home/s1/$H/recipe 2>/dev/null | wc -l); first s1 "4:28" +map map01
+grep -aq "map01 - Hydroelectric Plant" /tmp/s1.out && [ -f /home/s1/$H/bdlite.pk3 ] && [ ! -e /home/s1/$H/work ] && ok "first start: stopped with $had parts done, went on, and plays Freedoom" || { no "first start"; tail -3 /tmp/s1.out /home/s1/$H/setup.log; }
+wait %1 2>/dev/null; wait $(jobs -p | head -1) 2>/dev/null
+for i in $(seq 120); do grep -aq "map12 - Return to Earth" /tmp/s2.out 2>/dev/null && break; sleep 2; done
+grep -aq "map12 - Return to Earth" /tmp/s2.out && ok "first start with Extermination Day in Downloads plays its first level" || { no "first start with Extermination Day"; tail -3 /tmp/s2.out /home/s2/$H/setup.log; }
+mkdir /home/s1/Downloads; echo "not a pack" > /home/s1/Downloads/eday_old.zip; rm /tmp/s1.out; first s1 "4:28" +map map02; a=$(grep -ac "map02 - " /tmp/s1.out); rm /tmp/s1.out; first s1 "60:28" +map map02
+[ "$a" = 1 ] && grep -aq "map02 - " /tmp/s1.out && [ "$(wc -l < /home/s1/$H/other_zips)" = 1 ] && ok "another version of Extermination Day is pointed out once" || no "another version of Extermination Day: $a, $(cat /home/s1/$H/other_zips)"
+# Both packages have to work out the same game, or they could not play with each other: same parts, same names, same lengths
+cat > /tmp/alike.py <<'P'
+import sys, zipfile
+names = lambda p: [(i.filename, i.file_size) for i in zipfile.ZipFile(p).infolist()]
+bad = [f for f in ("bdlite", "guns", "story") if names(f"{sys.argv[1]}/{f}.pk3") != names(f"{sys.argv[2]}/{f}.pk3") and [x for x in zip(names(f"{sys.argv[1]}/{f}.pk3"), names(f"{sys.argv[2]}/{f}.pk3")) if x[0] != x[1] and "TITLEPIC" not in x[0][0] and "M_DOOM" not in x[0][0]]]
+if open(f"{sys.argv[1]}/maps.wad", "rb").read() != open(f"{sys.argv[2]}/maps.wad", "rb").read(): bad.append("maps")
+print(*bad); sys.exit(bool(bad))
+P
+what=$(python3 -I /tmp/alike.py /tmp/f/usr/share/brutalzero /home/s2/$H) && ok "what the device makes is what the full package has" || no "made differently: $what"
+F=/tmp/f/usr/share/brutalzero; G="BZSYNC=/tmp/mixed SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60"; rm -f /tmp/mixed?
+su s2 -c "echo 'wait 45; bz_join 127.0.0.1; wait 5; +attack; +left; wait 120; bz_leave; wait 5; quit' > ~/n.cfg; ${G/mixed/mixed2} $R/bin/brutalzero +exec ~/n.cfg" > /tmp/mixed2.log 2>&1 & guest=$!
+su s1 -c "mkdir -p ~/full; cp $F/brutalzero.ini ~/full/c.ini; echo 'wait 30; bz_netlevel 1; bz_host coop 2; wait 5; +forward; +attack; wait 140; bz_leave; wait 5; quit' > ~/h.cfg; ${G/mixed/mixed1} /tmp/f/usr/lib/brutalzero/lzdoom -iwad $F/freedoom2.wad -config ~/full/c.ini -savedir ~/full -noautoload -nostartup -width 320 -height 170 -file $F/maps.wad $F/bdlite.pk3 $F/guns.pk3 $F/story.pk3 $F/brutalzero.pk3 +sv_nofreelook 1 +exec ~/h.cfg" > /tmp/mixed1.log 2>&1; wait $guest
+t=$(perl -e 'my @l = map { open my $f, "/tmp/mixed$_" or die "player $_ has no log\n"; [<$f>] } 1, 2; my $n = (@{$l[0]} < @{$l[1]} ? @{$l[0]} : @{$l[1]}) - 1; for my $i (0 .. $n - 1) { my ($x, $y) = map { my @f = split " ", $_->[$i]; join " ", $f[0], @f[6 .. 11], @f[14 .. $#f] } @l; if ($x ne $y) { print "tic $i"; exit 1 } } print $n; exit($n < 60)' 2>&1) && ok "a full package and this one play together, the same game for $t tics" || no "a full package and this one: $t $(grep -ahiE 'version|same|gone' /tmp/mixed?.log | head -3)"
+n=0; good=0; for m in $(seq -w 1 32); do ( mkdir -p /tmp/m$m; chown s1 /tmp/m$m; su s1 -c "cp -r ~/.local/share/brutalzero/. /tmp/m$m/; mkdir /tmp/m$m/brutalzero; mv /tmp/m$m/data /tmp/m$m/brutalzero/; echo 'wait 60; quit' > /tmp/m$m/q.cfg; XDG_DATA_HOME=/tmp/m$m SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 80 $R/bin/brutalzero +map map$m +exec /tmp/m$m/q.cfg" > /tmp/m$m.log 2>&1; rm -rf /tmp/m$m ) & n=$((n + 1)); [ $((n % 5)) = 0 ] && wait $(jobs -p | tail -5); done; wait $(jobs -p) 2>/dev/null
+for m in $(seq -w 1 32); do if grep -aqi "^map$m - " /tmp/m$m.log && ! grep -aqiE "script error|unknown|fatal|could not|segmentation" /tmp/m$m.log; then good=$((good + 1)); else tail -2 /tmp/m$m.log; fi; done
+[ $good = 32 ] && ok "all 32 levels of Freedoom start" || no "$good of 32 levels of Freedoom start"
+exit $bad
+fi
 if [ "${1:-}" = net ]; then
 # Network games. Every board works out the whole game by itself from everybody's keys, so all must log the same in every tic.
 for i in 1 2 3 4; do useradd -m "t-net$i"; done
@@ -116,7 +179,7 @@ older old2 M=+jump S=menu_save L=menu_load && older old3 M=+altattack N=+reload 
 su t-map12 -c "echo 'wait 5; soundlist; quit' > ~/s.cfg; SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null timeout 60 $R/bin/brutalzero +map map12 +exec ~/s.cfg" > /tmp/sounds.log 2>&1
 cat > /tmp/sounds.pl <<'P'
 my %s; open L, '/tmp/sounds.log'; while (<L>) { s/\x1c.//g; $s{lc $1} = $2 if /^\s*\d+\. (\S+) (.*\S)/ }
-my @w; for my $p (qw(story brutalzero)) { for (`unzip -p /usr/share/brutalzero/$p.pk3 'sndinfo*' 'SNDINFO*' 2>/dev/null`) { push @w, $1 if /^\s*(?:\$random\s+)?(\w[\w\/.-]*)\s/ } }
+my @w; for my $p (qw(story guns brutalzero)) { for (`unzip -p /usr/share/brutalzero/$p.pk3 'sndinfo*' 'SNDINFO*' 2>/dev/null`) { push @w, $1 if /^\s*(?:\$random\s+)?(\w[\w\/.-]*)\s/ } }
 for (`unzip -p /usr/share/brutalzero/brutalzero.pk3 VEHICLES STORY`) { if (/PlaySound\(([^;]*)/) { my $x = $1; push @w, $1 while $x =~ /"([\w\/]+)"/g } push @w, $1 while /(?:Sound|Engine|Starting|Leaving) "([\w\/]+)"/g }
 my %seen; @w = grep { !$seen{lc $_}++ } @w; my @bad = grep { !defined $s{lc $_} || $s{lc $_} =~ /not present/ } @w; print scalar(@w), " @bad\n"; exit(@bad || @w < 100);
 P

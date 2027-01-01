@@ -6,10 +6,22 @@ LIB=/usr/lib/brutalzero
 DATA=/usr/share/brutalzero
 HOMEDIR="${XDG_DATA_HOME:-$HOME/.local/share}/brutalzero"
 
-# Something to look at from the first moment: the engine itself needs a second to start.
+# The package for the store has only our own code and Freedoom in it. The rest is made on the first start.
+D=$DATA; [ -f "$DATA/bdlite.pk3" ] || { D="$HOMEDIR/data"; export BZDATA="$D"; }
 FB="${LV_LINUX_FBDEV_DEVICE:-/dev/fb_lcd}"
-if [ -c "$FB" ] && [ "$(cat "/sys/class/graphics/$(basename "$(readlink -f "$FB")")/virtual_size" 2>/dev/null)" = 320,170 ]; then
-    cat "$DATA/loading.565" > "$FB" 2>/dev/null || true
+picture() {  # Something to look at from the first moment: the engine itself needs a second to start.
+    LOADING="$DATA/loading.565"; [ ! -f "$D/loading.565" ] || LOADING="$D/loading.565"
+    if [ -c "$FB" ] && [ "$(cat "/sys/class/graphics/$(basename "$(readlink -f "$FB")")/virtual_size" 2>/dev/null)" = 320,170 ]; then
+        cat "$LOADING" > "$FB" 2>/dev/null || true
+    fi
+}
+picture
+if [ "$D" != "$DATA" ]; then
+    made() { [ -f "$D/$2" ] && grep -qxF "$(grep "^$1 " "$DATA/recipe")" "$D/recipe" 2>/dev/null; }      # with the scripts of this version
+    setup=; made guns guns.pk3 && made bdlite bdlite.pk3 && [ -f "$D/pictures.idx" ] || setup=1
+    if ! made levels story.pk3; then for z in "$HOME"/Downloads/*[Ee][Dd][Aa][Yy]*.[Zz][Ii][Pp] "$HOME"/*[Ee][Dd][Aa][Yy]*.[Zz][Ii][Pp] "$HOMEDIR"/*[Ee][Dd][Aa][Yy]*.[Zz][Ii][Pp]; do
+        [ ! -f "$z" ] || grep -qxF "$(stat -L -c "%n %s %Y" "$z")" "$D/other_zips" 2>/dev/null || setup=1; done; fi
+    if [ -n "$setup" ]; then mkdir -p "$D"; python3 -B "$LIB/tools/setup/setup.py" "$HOMEDIR" "$DATA" "$LIB" || exit 0; picture; fi
 fi
 
 mkdir -p "$HOMEDIR/saves"
@@ -27,17 +39,19 @@ IWAD="$DATA/freedoom2.wad"
 for f in "$HOMEDIR/doom2.wad" "$HOMEDIR/DOOM2.WAD"; do [ -f "$f" ] && IWAD=$f; done
 
 # Another build of the mod can take BDLite's place: drop it in as mod.pk3.
-MOD="$DATA/bdlite.pk3"
+MOD="$D/bdlite.pk3"
 [ -f "$HOMEDIR/mod.pk3" ] && MOD="$HOMEDIR/mod.pk3"
 
 # With nothing else asked for, open on the menu.
 [ $# -gt 0 ] || set -- +menu_main
 
 cd "$HOMEDIR"
-export BZLOADPIC="$DATA/loading.565"        # shown with a moving bar until the menu is up
+export BZLOADPIC="$LOADING"        # shown with a moving bar until the menu is up
+
+# The levels of Extermination Day, or for as long as they are not there those of Freedoom
+SAVES="$HOMEDIR/saves"
+if [ -f "$D/story.pk3" ]; then set -- "$D/maps.wad" "$MOD" "$D/guns.pk3" "$D/story.pk3" "$DATA/brutalzero.pk3" +sv_nofreelook 1 "$@"
+else SAVES="$SAVES/freedoom"; mkdir -p "$SAVES"; set -- "$MOD" "$D/guns.pk3" "$DATA/brutalzero.pk3" "$DATA/freedoom.pk3" +sv_nofreelook 1 "$@"; fi
 
 # Frame-time log, for tuning: BZLOG=/tmp/frames.txt brutalzero
-exec "$LIB/lzdoom" -iwad "$IWAD" -config "$INI" -savedir "$HOMEDIR/saves" \
-    -noautoload -nostartup -width 320 -height 170 \
-    -file "$DATA/maps.wad" "$MOD" "$DATA/story.pk3" "$DATA/brutalzero.pk3" \
-    +sv_nofreelook 1 "$@"
+exec "$LIB/lzdoom" -iwad "$IWAD" -config "$INI" -savedir "$SAVES" -noautoload -nostartup -width 320 -height 170 -file "$@"

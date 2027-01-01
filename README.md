@@ -15,7 +15,7 @@ from [Project Brutality](https://github.com/pa1nki113r/Project_Brutality), on a 
 | ![The gate of Hell between ruined houses](docs/pictures/gate.png) | ![The main menu](docs/pictures/menu.png) |
 | Eye of the Storm, rocket launcher | The menu |
 
-- **16 levels** in three episodes, with a story you walk forward through.
+- **16 levels** of Extermination Day in three episodes, with a story you walk forward through.
 - **People more than monsters**: nine out of ten enemies are soldiers.
 - **26 guns** that look and sound like one set.
 - **A motorcycle, a tank and a walker** to drive.
@@ -25,23 +25,42 @@ from [Project Brutality](https://github.com/pa1nki113r/Project_Brutality), on a 
 
 ## Install
 
-There is no package to download, because most of what is in it may not be passed on (see [Licences](#licences)). You
-build it on your computer, which needs [Docker](https://www.docker.com) and about 15 minutes the first time:
+There are two packages with the same engine, guns and rules. They can play with each other.
 
-1. Get `EDAY_VANILLA.17.zip` (Extermination Day, the version for other mods) from its page on ModDB and leave it in
-   `~/Downloads`. The build fetches everything else.
+### From the app store: BrutalZero
+
+It holds the engine, the code of this repository and Freedoom, because the mods may not be passed on (see
+[Licences](#licences)). On the first start it fetches BDLite and the guns from their makers' pages on GitHub and prepares
+them on the device: 55 MB, about 4 minutes, once.
+
+It then plays the 32 levels of Freedoom. For Extermination Day, the levels this game was made for:
+
+1. Get `EDAY_VANILLA.17.zip` (the version for other mods) from its page on ModDB and put it into `~/Downloads` on the
+   CardputerZero.
+2. Open the game again. It finds the file and prepares the levels, which takes about 5 minutes, once.
+
+It needs Wi-Fi for the first start and 900 MB of free space. Should it stop half-way, it goes on from there next time.
+
+### Built on your computer: Brutal Doom
+
+This package has everything in it, for your own device only. You need [Docker](https://www.docker.com) and about
+15 minutes the first time:
+
+1. Leave `EDAY_VANILLA.17.zip` in `~/Downloads` on your computer. The build fetches everything else.
 2. Build the package and copy it to the CardputerZero:
 
    ```sh
    ./build.sh
-   scp build/brutalzero_0.5.0_arm64.deb <user>@<cardputerzero>:
+   scp build/brutalzero_0.6.0_arm64.deb <user>@<cardputerzero>:
    ```
 
 3. Install it there, and open **Brutal Doom** in the launcher:
 
    ```sh
-   sudo apt install ./brutalzero_0.5.0_arm64.deb
+   sudo apt install ./brutalzero_0.6.0_arm64.deb
    ```
+
+Both are called `brutalzero`, so one takes the other's place. Saves and settings stay.
 
 It needs Debian 13 for arm64, as on the CardputerZero. `sudo apt remove brutalzero` takes it off again.
 
@@ -118,7 +137,7 @@ Two to four CardputerZeros on the same Wi-Fi play together: the story as a team,
   new round starts on the same level.
 - **Your name** and **your colour** are in the same menu. **Leave the game** is there as well.
 - A game can't be joined once it has started. If the host leaves a game of three or four, it ends for all.
-- Everybody needs the same version of the game, and the same `doom2.wad` or `mod.pk3` if you use your own.
+- Everybody needs the same version of the game, the same levels (Extermination Day or Freedoom), and the same `doom2.wad` or `mod.pk3` if you use your own.
 - If the Wi-Fi keeps boards from seeing each other, as guest networks often do, open the console on the guest with `` ` ``
   and type `bz_join` and the address that the host's screen shows.
 
@@ -160,13 +179,18 @@ Open the console with the `` ` `` key and type, for example, `bz_arrow 0`. The g
 |---|---|
 | `engine` | The changes to LZDoom as one patch, and its build |
 | `mod` | Rules, levels, story (`STORY`), vehicles (`VEHICLES`), menus |
+| `mod-freedoom` | Levels and menus for as long as Extermination Day is not there |
 | `tools` | Scripts that cut, convert and pack the downloaded data. A gun is one entry in `gun_table.py` |
-| `packaging` | Start script, settings and package description |
+| `tools/setup` | The first start of the store's package, which runs the same scripts on the device |
+| `packaging` | Start script, settings and package descriptions |
+| `store` | Icon and pictures for the app store; `app-builder.json` is the entry |
 
-- `./build.sh package` builds the package again without the engine.
+- `./build.sh package` builds both packages again without the engine: `build/*.deb` with everything in it, `build/store/*.deb`
+  for the store.
 - `./test.sh` installs it in a clean Debian box, starts every level, fires every gun, drives every vehicle, and reads
   back what the panel shows from start-up through the menu into a new game. It also plays network games of three and four
-  and compares every tic.
+  and compares every tic. A third box goes through the first start of the store's package, and makes sure that nothing of
+  the mods is in it.
 - [docs/ENGINE.md](docs/ENGINE.md) tells how the game got fast enough, how to measure it, and what was changed in the
   renderer.
 
@@ -177,8 +201,11 @@ the scripts, the rules and levels' settings in `mod`, and the patch. Copyright (
 apart from that:
 
 - The four short sounds in `mod/sounds` are cut from recordings that are free for all (CC0); `mod/SNDINFO.ride` names them.
-- The pictures in `docs/pictures` are screenshots and show art of the mods below.
+- The pictures in `docs/pictures` and `store` are screenshots and show art of the mods below.
 
-**The package you build** is for your own device only. BDLite, Brutal Doom, Project Brutality and Extermination Day (by
+**The package for the store** may be passed on: it holds LZDoom with the patch, this repository's code and Freedoom.
+`packaging/copyright` lists them.
+
+**The package with everything in it** is for your own device only. BDLite, Brutal Doom, Project Brutality and Extermination Day (by
 Sergeant Mark IV) have no licence that allows passing them on, so don't publish the package or put it in a store. None of
 their files are in this repository. Freedoom is BSD-3-Clause.

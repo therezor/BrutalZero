@@ -4,7 +4,7 @@ Section: games
 Priority: optional
 Architecture: arm64
 Installed-Size: @SIZE@
-Maintainer: BrutalZero <brutalzero@localhost>
+Maintainer: therezor <15324879+therezor@users.noreply.github.com>
 Depends: libasound2t64, libgcc-s1, libsdl2-2.0-0 (>= 2.0.18), libopenal1, libsndfile1, libmpg123-0t64, libjpeg62-turbo, libbz2-1.0, zlib1g, libstdc++6, libgomp1, libc6 (>= 2.38)
 Description: Brutal Doom for the CardputerZero
  BDLite on a tuned LZDoom, with the story of Extermination Day: eight

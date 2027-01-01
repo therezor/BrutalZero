@@ -4,9 +4,10 @@
 make_guns.py files <list of all files in Project Brutality>     print the few it needs, as git sparse-checkout patterns
 make_guns.py make <checkout with those files> <out dir>         write sprites/, graphics/, sounds/, GUNS and SNDINFO
 """
-import io, os, re, struct, subprocess, sys, zlib
+import io, os, re, struct, sys, zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gun_table import FLYING, GUNS, ONLY
+from slim_bdlite import to_wavs
 
 PARTS = ("draw", "down", "idle", "fire", "hold", "reload", "begin", "each", "end")
 TOKEN = re.compile(r"\{[^{}]*\}|<[^<>]+>|%\w+|[!~]|[^\s{}<>]+")
@@ -31,7 +32,7 @@ def needed(paths):
         if p.startswith("SOUNDS/COMBAT/WEAPONS/") or p.startswith("SOUNDS/COMBAT/CASING/") and base.lower() not in noises: noises[base.lower()] = p
     missing = [s for s in sprites if not any(b.startswith(s) for b in pictures)] + [s for s in sounds if s.lower() not in noises]
     if missing: sys.exit(f"not in Project Brutality: {sorted(missing)}")
-    return pictures, {s.lower(): noises[s.lower()] for s in sounds}
+    return pictures, {s: noises[s] for s in sorted({s.lower() for s in sounds})}
 
 def load(path):
     from PIL import Image, ImageFile
@@ -147,11 +148,13 @@ class Gun:
         for label, lines in states.items(): text += f"\t{label}:\n" + "".join(f"\t{l}\n" if l.endswith(":") else f"\t\t{l}\n" for l in lines)
         return text + "\t}\n}\n\n"
 
-def sound(src, dst):
+def sounds(root, noises, out):
     """No noise needs more than two seconds, and the CardputerZero has to read them all"""
-    os.makedirs(os.path.dirname(dst), exist_ok=True)
-    cut = [] if "loop" in dst or dst.endswith(("csawful.wav", "csawredy.wav")) else ["-t", "2", "-af", "afade=t=out:st=1.6:d=0.4"]
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, *cut, "-ac", "1", "-ar", "22050", "-map_metadata", "-1", "-c:a", "pcm_s16le", dst], check=True)
+    os.makedirs(out, exist_ok=True); names = list(noises)
+    cut = lambda i: () if "loop" in names[i] or names[i] in ("csawful", "csawredy") else ("-t", "2", "-af", "afade=t=out:st=1.6:d=0.4")
+    for n, d in zip(names, to_wavs([open(f"{root}/{noises[n]}", "rb").read() for n in names], cut)):
+        if not d: sys.exit(f"cannot read the sound {n}")
+        open(f"{out}/{n}.wav", "wb").write(d)
 
 def make(root, out):
     paths = [os.path.relpath(os.path.join(d, f), root) for d, _, fs in os.walk(root) if ".git" not in d.split(os.sep) for f in fs]
@@ -169,7 +172,7 @@ def make(root, out):
                 black = Image.new("RGBA", img.size, (0, 0, 0, 255)); black.alpha_composite(img); img = black
                 k = 48 / img.width; img = img.resize((48, max(1, round(img.height * k))), Image.LANCZOS); left, top = 24, img.height // 2
             save(img, left, top, f"{out}/sprites/{name}{b[4:]}.png")
-    for n, p in noises.items(): sound(f"{root}/{p}", f"{out}/sounds/pb/{n}.wav")
+    sounds(root, noises, f"{out}/sounds/pb")
     open(f"{out}/SNDINFO", "w").write("".join(f'pb/{n} "sounds/pb/{n}.wav"\n$limit pb/{n} 0\n' for n in noises))
 
 if sys.argv[1] == "files": print("\n".join("/" + re.sub(r"([\[\]*?\\])", r"\\\1", p) for kind in needed([l.rstrip("\n") for l in open(sys.argv[2])]) for p in kind.values()))

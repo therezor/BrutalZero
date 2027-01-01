@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Pictures of Extermination Day's 3D cars, lamp posts and signs from 16 sides: LZDoom's software renderer draws sprites only."""
-import io, math, struct, zlib
+import io, math, multiprocessing, os, struct, zlib
 from PIL import Image
 
 # model, skin, scale, height above the floor, animation frame -> our sprite and its frame
@@ -29,6 +29,15 @@ def png(img, left, top):
     buf = io.BytesIO(); img.save(buf, "PNG"); d = buf.getvalue(); body = b"grAb" + struct.pack(">ii", left, top)
     return d[:33] + struct.pack(">I", 8) + body + struct.pack(">I", zlib.crc32(body)) + d[33:]
 
+def row(ax, ay, bx, by, cx, cy, area, Y):
+    """Where a row of dots enters and leaves a triangle, a dot more on both sides: the exact test follows."""
+    lo, hi = min(ax, bx, cx), max(ax, bx, cx)
+    b, g = (-ax * (cy - ay) - (Y - ay) * (cx - ax)) / area, ((bx - ax) * (Y - ay) + (by - ay) * ax) / area         # at X = 0
+    for zero, slope in ((b, (cy - ay) / area), (g, (ay - by) / area), (1 - b - g, (by - cy) / area)):
+        if slope > 1e-9: lo = max(lo, -zero / slope - 1.5)
+        elif slope < -1e-9: hi = min(hi, -zero / slope + 1.5)
+    return lo, hi
+
 def draw(tris, skin, scale, lift, turn):
     """The model as someone sees it who looks along the angle `turn`, the model itself facing angle 0."""
     c, s = math.cos(turn), math.sin(turn); w, h = skin.size; px = skin.load(); pts = []
@@ -49,7 +58,8 @@ def draw(tris, skin, scale, lift, turn):
         n = (e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]); size = math.sqrt(sum(v * v for v in n)) or 1
         light = 0.74 + 0.26 * abs(n[2]) / size                                # flat tops are brighter than sides
         for y in range(max(0, math.floor(min(ay, by, cy))), min(H, math.ceil(max(ay, by, cy)) + 1)):
-            for x in range(max(0, math.floor(min(ax, bx, cx))), min(W, math.ceil(max(ax, bx, cx)) + 1)):
+            lo, hi = row(ax, ay, bx, by, cx, cy, area, y + .5)
+            for x in range(max(0, math.floor(lo)), min(W, math.ceil(hi) + 1)):
                 X, Y = x + .5, y + .5
                 b = ((X - ax) * (cy - ay) - (Y - ay) * (cx - ax)) / area; g = ((bx - ax) * (Y - ay) - (by - ay) * (X - ax)) / area; a = 1 - b - g
                 if a < 0 or b < 0 or g < 0: continue
@@ -65,7 +75,13 @@ def draw(tris, skin, scale, lift, turn):
             if len(four) > 1: o[x, y] = tuple(sum(p[k] for p in four) // len(four) for k in range(3)) + (255,)
     return png(small, -x0, -y0)
 
+def one(job):
+    (tris, img, scale, lift, turn) = job; return draw(tris, img, scale, lift, turn)
+
 def sprites(read, files):
+    """The CardputerZero needs a second for each, so all its cores take part"""
+    jobs, names = [], []
     for model, skin, scale, lift, frame, name in RENDER:
         tris = md3(read(model), frame); img = Image.open(io.BytesIO(read(skin))).convert("RGBA")
-        for i, side in enumerate(SIDES): yield name + side, draw(tris, img, scale, lift, math.radians(180 + 22.5 * i))
+        for i, side in enumerate(SIDES): names.append(name + side); jobs.append((tris, img, scale, lift, math.radians(180 + 22.5 * i)))
+    with multiprocessing.get_context("fork").Pool(min(4, os.cpu_count())) as pool: yield from zip(names, pool.imap(one, jobs, 2))

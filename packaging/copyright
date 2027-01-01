@@ -1,0 +1,14 @@
+BrutalZero, https://github.com/therezor/BrutalZero
+Copyright (C) 2026-2027 therezor. Licence: GPL-3.0, in full in /usr/share/common-licenses/GPL-3
+
+LZDoom 3.88b, https://github.com/drfrag666/lzdoom
+Copyright (C) 1993-1996 id Software, 1998-2022 Randy Heit, Christoph Oelckers, drfrag and many others. Licence: GPL-3.0.
+The source is that version with brutalzero.patch, which lies next to this file. How it is built: engine/ in the first repository.
+
+Freedoom 0.13.0, https://freedoom.github.io
+Copyright (C) 2001-2024 the contributors to Freedoom. Licence: BSD-3-Clause, in freedoom-COPYING.txt next to this file.
+
+The four sounds in brutalzero.pk3 are cut from recordings under CC0: "Heavy Steel Door Closing and Locking" by Sandermotions,
+"Car Door Close, Solid" by ninebilly (both freesound.org) and RPG sounds by Kenney (kenney.nl).
+
+BDLite, Project Brutality and Extermination Day are not in the store's package. They belong to their makers.

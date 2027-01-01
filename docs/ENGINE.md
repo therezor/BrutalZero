@@ -65,6 +65,20 @@ panel stood still meanwhile. Without such a panel the game draws through SDL.
 
 `BZLOADLOG=1` prints how long each step takes.
 
+### The first start of the store's package
+
+`tools/setup/setup.py` fetches the mods and runs the build's own scripts (`tools/make_data.sh`) on the device. The result is
+the same as on a computer. Measured on the device, with at least 77 MB of memory left at any time:
+
+| Step | Takes |
+|---|---|
+| Fetch BDLite and the guns (only the files that are needed, out of Project Brutality's repository) | 1 min |
+| Prepare the guns | 2 min |
+| Prepare BDLite | 1 min |
+| Prepare Extermination Day | 5 min |
+
+Freedoom's levels take 6 to 11 ms a picture there, logic and drawing together.
+
 ## Drawing
 
 ### No holes in the distance
@@ -140,4 +154,4 @@ The game brings its own engine, so it doesn't use the SDK's drawing or key handl
 SDL can't read. It follows the SDK's rules for such apps instead: it finds the panel through `LV_LINUX_FBDEV_DEVICE`,
 never grabs the keyboard, stops quickly when asked, writes only to its own folder in your home and declares every
 library. For network games it asks for the `network` permission.
-`gh0st-app-check` from the SDK finds no errors and no warnings in 0.5.0.
+`gh0st-app-check` from the SDK finds no errors and no warnings in 0.6.0.

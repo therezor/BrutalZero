@@ -19,7 +19,9 @@ class BZ_Story : EventHandler
 	{
 		let me = BZ_Story(EventHandler.Find("BZ_Story"));
 		if (!me || deathmatch) return;
+		string key = words;
 		words = StringTable.Localize(words, false);
+		if (words == "" || words == key && key.Left(7) == "EDAYTXT") return;      // other levels than those of the story
 		if (tics == 0) tics = 50 + words.Length() * 3 / 2;          // about 20 letters a second
 		// in pages of two or three lines, so that you still see who shoots at you
 		Array<string> all;
