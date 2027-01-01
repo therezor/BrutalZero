@@ -172,9 +172,13 @@ Open the console with the `` ` `` key and type, for example, `bz_arrow 0`. The g
 
 ## Licences
 
-For your own device only. BDLite, Brutal Doom, Project Brutality and Extermination Day (by Sergeant Mark IV)
-have no licence that allows passing them on, so don't publish the package or put it in a store. LZDoom is GPL-3.0
-(`engine/brutalzero.patch` holds the changes) and Freedoom is BSD-3-Clause.
+**This repository** is under the GPL-3.0 (see [LICENSE](LICENSE)), like LZDoom, which `engine/brutalzero.patch` changes:
+the scripts, the rules and levels' settings in `mod`, and the patch. Copyright (C) 2026-2027 therezor. Two things in it are
+apart from that:
 
-This repository holds none of their files. The pictures above are screenshots. The four short sounds in `mod/sounds` are
-cut from recordings that are free for all (CC0); `mod/SNDINFO.ride` names them.
+- The four short sounds in `mod/sounds` are cut from recordings that are free for all (CC0); `mod/SNDINFO.ride` names them.
+- The pictures in `docs/pictures` are screenshots and show art of the mods below.
+
+**The package you build** is for your own device only. BDLite, Brutal Doom, Project Brutality and Extermination Day (by
+Sergeant Mark IV) have no licence that allows passing them on, so don't publish the package or put it in a store. None of
+their files are in this repository. Freedoom is BSD-3-Clause.
