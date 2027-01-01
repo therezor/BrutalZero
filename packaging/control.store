@@ -5,11 +5,11 @@ Priority: optional
 Architecture: arm64
 Installed-Size: @SIZE@
 Maintainer: therezor <15324879+therezor@users.noreply.github.com>
-Depends: libasound2t64, libgcc-s1, libsdl2-2.0-0 (>= 2.0.18), libopenal1, libsndfile1, libmpg123-0t64, libjpeg62-turbo, libbz2-1.0, zlib1g, libstdc++6, libgomp1, libc6 (>= 2.38), python3, python3-pil, python3-lz4, ffmpeg, git, ca-certificates
+Depends: libasound2t64, libgcc-s1, libsdl2-2.0-0 (>= 2.0.18), libopenal1, libsndfile1, libmpg123-0t64, libjpeg62-turbo, libbz2-1.0, zlib1g, libstdc++6, libgomp1, libc6 (>= 2.38)
 Homepage: https://github.com/therezor/BrutalZero
 Description: Fast, gory shooter with multiplayer, tuned for the CardputerZero
- LZDoom with its own fast renderer paths, 26 guns, co-op and deathmatch
- over Wi-Fi for two to four, and keys made for two thumbs. On the first
- start it fetches the mod BDLite and the guns of Project Brutality from
- their makers' pages on GitHub and prepares them. It plays the 32 levels
- of Freedoom, or Extermination Day once you put its zip into Downloads.
+ The mod BDLite on LZDoom with its own fast renderer paths, with the
+ story of Extermination Day: eight levels on Earth, seven on Mars and a
+ castle, a tank, a walker and a motorcycle to drive, and 26 guns from
+ Project Brutality. Co-op and deathmatch over Wi-Fi for two to four, and
+ keys made for two thumbs. Everything is in the package.

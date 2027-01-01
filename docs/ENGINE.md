@@ -65,7 +65,7 @@ panel stood still meanwhile. Without such a panel the game draws through SDL.
 
 `BZLOADLOG=1` prints how long each step takes.
 
-### The first start of the store's package
+### The first start of the light package
 
 `tools/setup/setup.py` fetches the mods and runs the build's own scripts (`tools/make_data.sh`) on the device. The result is
 the same as on a computer. Measured on the device, with at least 77 MB of memory left at any time:

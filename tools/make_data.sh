@@ -5,6 +5,7 @@
 #   guns      guns.pk3: pictures and sounds from Project Brutality
 #   bdlite    bdlite.pk3: BDLite, lighter
 #   levels    maps.wad, story.pk3 and the pictures of the title: Extermination Day
+#   store     store/: what the store's package has in place of the full one's (store_story.py). Needs the other steps first
 #   all
 set -euo pipefail
 STEP=$1 DL=$2 OUT=$3 NAME=${4:-Brutal Doom} T=$(cd "$(dirname "$0")" && pwd) MOD=$(cd "$(dirname "$0")/.." && pwd)/mod; mkdir -p "$OUT"
@@ -36,9 +37,13 @@ code() {
     mkdir -p "$W/drawn" "$OUT/drawn"; python3 "$T/make_screens.py" - "$IWAD" - "$W/drawn" BrutalZero; cp "$W/drawn/"{loading.565,brutalzero.png,back.png} "$OUT/drawn/"
     python3 "$T/pack_mod.py" "$OUT/freedoom.pk3" "$MOD-freedoom" "graphics/TITLEPIC.png=$W/drawn/TITLEPIC.png" "graphics/M_DOOM.png=$W/drawn/M_DOOM.png"
 }
+store() {
+    mkdir -p "$W/store" "$OUT/store"; python3 "$T/make_screens.py" "$DL/eday17.zip" "$IWAD" "$DL/bdlite.pk3" "$W/store" BrutalZero
+    python3 "$T/store_story.py" "$OUT/story.pk3" "$IWAD" "$W/store" "$OUT/store/story.pk3"; mv "$W/store/loading.565" "$OUT/store/"
+}
 case $STEP in
-    guns|bdlite|levels) $STEP;;
-    all) ours; guns text; code & c=$!; bdlite & b=$!; levels; wait $c; wait $b
+    guns|bdlite|levels|store) $STEP;;
+    all) ours; guns text; code & c=$!; bdlite & b=$!; levels; wait $c; wait $b; store
 python3 -I - "$OUT" <<'P'
 # A picture of ours with the name of another pack's would show up in its place: a gun instead of a burnt body.
 import os, struct, sys, zipfile

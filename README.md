@@ -25,26 +25,23 @@ from [Project Brutality](https://github.com/pa1nki113r/Project_Brutality), on a 
 
 ## Install
 
-There are two packages with the same engine, guns and rules. They can play with each other.
+### BrutalZero, ready to play
 
-### From the app store: BrutalZero
+Everything is in the package: the engine, the mods and all levels. Nothing is fetched later.
 
-It holds the engine, the code of this repository and Freedoom, because the mods may not be passed on (see
-[Licences](#licences)). On the first start it fetches BDLite and the guns from their makers' pages on GitHub and prepares
-them on the device: 55 MB, about 4 minutes, once.
-
-It then plays the 32 levels of Freedoom. For Extermination Day, the levels this game was made for:
-
-1. Get `EDAY_VANILLA.17.zip` (the version for other mods) from its page on ModDB and put it into `~/Downloads` on the
+1. Get `brutalzero_0.6.0_arm64.deb` from the [releases](https://github.com/therezor/BrutalZero/releases) and copy it to the
    CardputerZero.
-2. Open the game again. It finds the file and prepares the levels, which takes about 5 minutes, once.
+2. Install it there, and open **BrutalZero** in the launcher:
 
-It needs Wi-Fi for the first start and 900 MB of free space. Should it stop half-way, it goes on from there next time.
+   ```sh
+   sudo apt install ./brutalzero_0.6.0_arm64.deb
+   ```
 
 ### Built on your computer: Brutal Doom
 
-This package has everything in it, for your own device only. You need [Docker](https://www.docker.com) and about
-15 minutes the first time:
+The same game with all the music of Extermination Day, for your own device only: on ten levels that is music of other games,
+or nobody is named for it, and BrutalZero plays Freedoom's there (see [Licences](#licences)). The two can play with each
+other. You need [Docker](https://www.docker.com) and about 15 minutes the first time:
 
 1. Leave `EDAY_VANILLA.17.zip` in `~/Downloads` on your computer. The build fetches everything else.
 2. Build the package and copy it to the CardputerZero:
@@ -137,7 +134,7 @@ Two to four CardputerZeros on the same Wi-Fi play together: the story as a team,
   new round starts on the same level.
 - **Your name** and **your colour** are in the same menu. **Leave the game** is there as well.
 - A game can't be joined once it has started. If the host leaves a game of three or four, it ends for all.
-- Everybody needs the same version of the game, the same levels (Extermination Day or Freedoom), and the same `doom2.wad` or `mod.pk3` if you use your own.
+- Everybody needs the same version of the game, and the same `doom2.wad` or `mod.pk3` if you use your own.
 - If the Wi-Fi keeps boards from seeing each other, as guest networks often do, open the console on the guest with `` ` ``
   and type `bz_join` and the address that the host's screen shows.
 
@@ -179,18 +176,19 @@ Open the console with the `` ` `` key and type, for example, `bz_arrow 0`. The g
 |---|---|
 | `engine` | The changes to LZDoom as one patch, and its build |
 | `mod` | Rules, levels, story (`STORY`), vehicles (`VEHICLES`), menus |
-| `mod-freedoom` | Levels and menus for as long as Extermination Day is not there |
+| `mod-freedoom` | Levels and menus of the light package, for as long as Extermination Day is not there |
 | `tools` | Scripts that cut, convert and pack the downloaded data. A gun is one entry in `gun_table.py` |
-| `tools/setup` | The first start of the store's package, which runs the same scripts on the device |
+| `tools/setup` | The first start of the light package, which runs the same scripts on the device |
 | `packaging` | Start script, settings and package descriptions |
 | `store` | Icon and pictures for the app store; `app-builder.json` is the entry |
 
-- `./build.sh package` builds both packages again without the engine: `build/*.deb` with everything in it, `build/store/*.deb`
-  for the store.
+- `./build.sh package` builds the packages again without the engine: `build/*.deb` for your own device, `build/store/*.deb`
+  for releases and the store, and `build/light/*.deb`, which has none of the mods in it. That one fetches BDLite and the guns
+  on the first start, plays Freedoom's levels, and prepares Extermination Day once its zip is in `~/Downloads`.
 - `./test.sh` installs it in a clean Debian box, starts every level, fires every gun, drives every vehicle, and reads
   back what the panel shows from start-up through the menu into a new game. It also plays network games of three and four
-  and compares every tic. A third box goes through the first start of the store's package, and makes sure that nothing of
-  the mods is in it.
+  and compares every tic. A third box goes through the first start of the light package and makes sure that nothing of the mods
+  is in it, and a fourth does all that the first did with the store's package.
 - [docs/ENGINE.md](docs/ENGINE.md) tells how the game got fast enough, how to measure it, and what was changed in the
   renderer.
 
@@ -203,9 +201,9 @@ apart from that:
 - The four short sounds in `mod/sounds` are cut from recordings that are free for all (CC0); `mod/SNDINFO.ride` names them.
 - The pictures in `docs/pictures` and `store` are screenshots and show art of the mods below.
 
-**The package for the store** may be passed on: it holds LZDoom with the patch, this repository's code and Freedoom.
-`packaging/copyright` lists them.
+**BrutalZero**, the package in the releases, holds LZDoom with the patch and this repository's code (GPL-3.0), Freedoom
+(BSD-3-Clause), BDLite by DavidN, guns from Project Brutality by pa1nki113r and its team, and Extermination Day by Sergeant
+Mark IV. `packaging/copyright` lists everything.
 
-**The package with everything in it** is for your own device only. BDLite, Brutal Doom, Project Brutality and Extermination Day (by
-Sergeant Mark IV) have no licence that allows passing them on, so don't publish the package or put it in a store. None of
-their files are in this repository. Freedoom is BSD-3-Clause.
+**Brutal Doom**, the package you build yourself, is for your own device only: it also has the music that Extermination Day
+took from Quake, Quake II, Quake III and Descent II. Don't pass it on. None of the mods' files are in this repository.

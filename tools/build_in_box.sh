@@ -42,15 +42,19 @@ package() {
 }
 new() { D=$B/stage; rm -rf "$D"; mkdir -p "$D"/DEBIAN "$D"/usr/{lib/brutalzero,share/brutalzero,share/doc/brutalzero,share/APPLaunch/{bin,applications,share/images}}; }
 
-echo "== package for your own device, with everything in it"
-new; cp packaging/control "$D/DEBIAN/control"; cp -r "$B"/index/{nodes,pictures.idx} "$D/usr/lib/brutalzero/"
-cp "$DATA"/{maps.wad,story.pk3,bdlite.pk3,guns.pk3,loading.565} "$D/usr/share/brutalzero/"; cp "$DATA/brutalzero.png" "$D/usr/share/APPLaunch/share/images/"
+echo "== package for your own device, with the music of the pack"
+mods() { new; cp "packaging/$1" "$D/DEBIAN/control"; cp -r "$B"/index/{nodes,pictures.idx} "$D/usr/lib/brutalzero/"; cp "$DATA"/{maps.wad,bdlite.pk3,guns.pk3} "$D/usr/share/brutalzero/"; }
+mods control; cp "$DATA"/{story.pk3,loading.565} "$D/usr/share/brutalzero/"; cp "$DATA/brutalzero.png" "$D/usr/share/APPLaunch/share/images/"
 package "brutalzero_${VERSION}_arm64.deb" "Brutal Doom"
 
-echo "== package for the store: our code, the engine and Freedoom; the device fetches the rest (tools/setup)"
-new; cp packaging/control.store "$D/DEBIAN/control"; cp -r "$B/index-freedoom/nodes" "$D/usr/lib/brutalzero/"
+echo "== package for the store: the same game, without the music of other games (tools/store_story.py)"
+mods control.store; cp "$DATA"/store/{story.pk3,loading.565} "$D/usr/share/brutalzero/"; cp "$DATA/drawn/brutalzero.png" "$D/usr/share/APPLaunch/share/images/"
+mkdir -p "$B/store" "$B/light"; package "store/brutalzero_${VERSION}_arm64.deb" BrutalZero
+
+echo "== light package: our code, the engine and Freedoom; the device fetches the rest (tools/setup)"
+new; cp packaging/control.light "$D/DEBIAN/control"; cp -r "$B/index-freedoom/nodes" "$D/usr/lib/brutalzero/"
 cp "$DATA"/{freedoom.pk3,recipe,drawn/loading.565} "$D/usr/share/brutalzero/"; cp "$DATA/drawn/brutalzero.png" "$D/usr/share/APPLaunch/share/images/"
 mkdir -p "$D/usr/lib/brutalzero/tools/setup"; cp tools/{sources,get_guns.sh,make_data.sh,make_guns.py,gun_table.py,slim_bdlite.py,raw_art.py,pack_mod.py,cut_eday.py,hidden_rooms.py,model_sprites.py,tank_view.py,walker_view.py,make_screens.py,letters.py} "$D/usr/lib/brutalzero/tools/"
 cp tools/setup/setup.py "$DATA/drawn/back.png" "$D/usr/lib/brutalzero/tools/setup/"
-mkdir -p "$B/store"; package "store/brutalzero_${VERSION}_arm64.deb" BrutalZero
-ls -la "$B"/*.deb "$B"/store/*.deb
+package "light/brutalzero_${VERSION}_arm64.deb" BrutalZero
+ls -la "$B"/*.deb "$B"/store/*.deb "$B"/light/*.deb
